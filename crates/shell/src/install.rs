@@ -141,18 +141,6 @@ fn shortcut() -> PathBuf {
     folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Nova Desktop.lnk")
 }
 
-/// Ask the running copy to leave, and wait until its file is free.
-fn stop(file: &Path) -> Done {
-    call(Call::Quit);
-    for _ in 0..60 {
-        if !file.exists() || std::fs::OpenOptions::new().write(true).open(file).is_ok() {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err(wrong(tr("Nova Desktop is still running")))
-}
-
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps, and start it from there.
 pub fn install() -> Done {
     let to = put_in_place()?;
@@ -181,9 +169,12 @@ fn put_in_place() -> std::result::Result<PathBuf, Error> {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
     let (from, to) = (exe(), home().join("nova-desktop.exe"));
     if from != to {
-        stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
-        std::fs::copy(&from, &to).map_err(wrong)?;
+        // First the file, then the bar: in permanent mode the desktop keeps the file open, and the bar comes back by itself.
+        put(&from, &to)?;
+        if let Some(pid) = call(Call::Quit) {
+            crate::guard::ended(pid, Duration::from_secs(6));
+        }
     }
     let path = to.to_string_lossy();
     apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;

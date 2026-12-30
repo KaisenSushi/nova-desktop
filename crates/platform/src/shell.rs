@@ -167,7 +167,9 @@ mod tests {
         assert_eq!((new_drive(WPARAM(0x8000), LPARAM(0)), letter(0)), (None, None));
     }
     #[test]
-    fn nobody_is_the_shell_beside_explorer() {
-        assert!(!there());
+    fn only_our_shell_makes_us_the_shell() {
+        // Also where Nova is the shell of the computer that runs the tests.
+        let all = std::process::Command::new("tasklist.exe").output().unwrap().stdout;
+        assert_eq!(there(), String::from_utf8_lossy(&all).contains("nova-shell.exe"));
     }
 }
