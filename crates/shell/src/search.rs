@@ -262,7 +262,7 @@ fn every(st: &State, q: &str, only: Only) -> Vec<Hit> {
     }
     for (n, w) in st.spaces.iter().enumerate().filter(|_| on(Only::Commands, true)) {
         if let Some(s) = search::score(q, &w.name).max(search::score(q, tr("Workspace"))) {
-            v.push(hit(&w.name, &crate::reopen::names(st, &w.spots), IconRef::Glyph(g::WINDOW), tr("Workspace"), Act::OpenWorkspace(n), s + 10));
+            v.push(hit(&w.name, &crate::reopen::names(st, &w.spots), IconRef::Glyph(g::WINDOW), tr("Workspace"), Act::OpenWorkspace(n), s - 30));
         }
     }
     for (name, url, glyph) in PAGES.iter().filter(|_| on(Only::Settings, cfg.settings)) {

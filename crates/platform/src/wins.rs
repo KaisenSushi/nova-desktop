@@ -430,6 +430,18 @@ pub fn put(h: isize, seen: Rect, maximized: bool) -> bool {
             // One that has only this size keeps it.
             (place.w, place.h) = ((r.right - r.left) as f32 * k, (r.bottom - r.top) as f32 * k);
         }
+        if maximized && sizes {
+            if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == to {
+                return true;
+            }
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            if GetWindowPlacement(w, &mut p).is_ok() {
+                // What it goes back to stays as large as it was.
+                let n = from(p.rcNormalPosition);
+                let (nw, nh) = ((n.w * k).min(seen.w), (n.h * k).min(seen.h));
+                place = rect(seen.cx() - nw / 2.0, seen.cy() - nh / 2.0, nw, nh);
+            }
+        }
         move_to(h, &Landing { monitor: id_of(to), seen, place, maximized: maximized && sizes })
     }
 }

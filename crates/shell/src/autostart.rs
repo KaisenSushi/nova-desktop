@@ -65,23 +65,23 @@ pub fn programs() -> Vec<(String, String)> {
     files.map(|f| (String::new(), f)).chain(startup::apps::tasks().into_iter().filter(|t| t.enabled).map(|t| (t.aumid.unwrap_or_default(), t.exe))).collect()
 }
 
-/// True the first time in this session, for each `name`.
-pub fn first(name: &str) -> bool {
+/// Where a session keeps its marks. They are gone by themselves after signing out.
+fn marks() -> Option<String> {
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut id = 0;
-    if unsafe { ProcessIdToSessionId(std::process::id(), &mut id) }.is_err() {
-        return false;
-    }
-    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{id}");
-    if util::reg_keys(HKEY_CURRENT_USER, &key).iter().any(|k| k == name) {
-        return false;
-    }
-    // It is gone by itself after signing out.
-    util::reg_volatile(HKEY_CURRENT_USER, &key, name).is_ok()
+    unsafe { ProcessIdToSessionId(std::process::id(), &mut id) }.ok()?;
+    Some(format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{id}"))
+}
+/// Has this been done in this session? Also when nobody can tell.
+pub fn done(name: &str) -> bool {
+    marks().is_none_or(|key| util::reg_keys(HKEY_CURRENT_USER, &key).iter().any(|k| k == name))
+}
+pub fn mark(name: &str) -> bool {
+    marks().is_some_and(|key| util::reg_volatile(HKEY_CURRENT_USER, &key, name).is_ok())
 }
 
 pub fn run() {
-    if !first("NovaPrograms") {
+    if done("NovaPrograms") || !mark("NovaPrograms") {
         return;
     }
     // Explorer, should it come back in this session, is not to do it again.

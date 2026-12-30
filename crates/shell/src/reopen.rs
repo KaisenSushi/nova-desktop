@@ -25,12 +25,21 @@ pub struct Reopening {
     /// Whether a window is one to remember. Asked once for each: some of the answers take a while.
     ours: HashMap<isize, bool>,
     /// What is open now, as last written down.
-    now: Vec<Spot>,
+    now: Option<Vec<Spot>>,
+    /// Windows with their places, for those that are on another virtual desktop.
+    seen: HashMap<isize, Spot>,
     waiting: Option<(Opening, Instant)>,
     /// The question is open until then.
     pub asks: Option<Instant>,
-    /// Apps that start by themselves with Windows.
-    alone: Vec<String>,
+    began: Option<Instant>,
+    /// Until then apps from last time are still on their way, and what is open is not all of it.
+    opening: Option<Instant>,
+    /// What starts by itself with Windows: ids and files.
+    alone: Vec<(String, String)>,
+    /// What has just been started and has no window yet.
+    started: Vec<(String, Instant)>,
+    /// When the first window of each app came.
+    first: HashMap<String, Instant>,
     /// Those of them that are looked at again.
     late: Vec<String>,
 }
@@ -57,8 +66,9 @@ impl App {
     /// After signing in, once: is there anything to ask about?
     pub fn reopen_begin(&mut self, last: Vec<Spot>) {
         if last.is_empty() || self.st.cfg.general.reopen == Reopen::Never {
-            return;
+            return self.reopen_settled();
         }
+        self.re.began = Some(Instant::now());
         self.st.last = last;
         self.re.asks = Some(Instant::now() + ASK);
         let link = self.link.clone();
@@ -67,8 +77,13 @@ impl App {
         self.after(Tick::Reopen, 10_000);
     }
     pub fn start_list(&mut self, v: Vec<(String, String)>) {
-        let apps: Vec<(&str, &str)> = self.st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-        self.re.alone = v.iter().filter_map(|(aumid, exe)| smooth_core::tasks::match_app(aumid, exe, &apps)).map(|i| self.st.apps[i].id.clone()).collect();
+        self.re.alone = v;
+    }
+    /// Not again in this session. A bar that is started once more before that still asks.
+    fn reopen_settled(&self) {
+        if !self.run.trial && !self.run.hands_off {
+            crate::autostart::mark("NovaReopen");
+        }
     }
     /// `Tick::Reopen`.
     pub fn reopen_now(&mut self) {
@@ -87,7 +102,10 @@ impl App {
         let open = self.open_now();
         let nothing = missing(&self.st.last, &open.iter().map(|o| (o.0, o.1.as_str())).collect::<Vec<_>>()).is_empty();
         match self.st.cfg.general.reopen {
-            Reopen::Never => self.re.asks = None,
+            Reopen::Never => {
+                self.re.asks = None;
+                self.reopen_settled();
+            }
             Reopen::Ask if !nothing => {
                 self.re.asks = Some(Instant::now() + ASK);
                 self.ask_again();
@@ -100,6 +118,7 @@ impl App {
         let Some(until) = self.re.asks else { return };
         if until <= Instant::now() {
             self.re.asks = None;
+            self.reopen_settled();
             return self.after(Tick::Snapshot, 0);
         }
         if self.st.last.is_empty() || self.waiting(Tick::Reopen) || self.st.toast.is_some() {
@@ -121,12 +140,16 @@ impl App {
     /// The answer.
     pub fn reopen(&mut self, yes: bool) {
         self.re.asks = None;
+        self.reopen_settled();
         if self.st.toast.as_ref().is_some_and(|t| t.to == To::Reopen) {
             self.st.toast = None;
         }
         if yes {
             let spots = std::mem::take(&mut self.st.last);
-            self.open_spots(&spots, true);
+            // Later, from the settings, whatever starts by itself has long done so.
+            let fresh = self.re.began.is_some_and(|t| t.elapsed() < Duration::from_millis(LATE + 10_000));
+            self.re.opening = Some(Instant::now() + Duration::from_millis(LATE + 20_000));
+            self.open_spots(&spots, fresh);
         }
         self.after(Tick::Snapshot, 5000);
         self.dirty |= topic::NOTES | topic::PILL | topic::VIEW;
@@ -137,19 +160,30 @@ impl App {
         self.st.came.iter().filter_map(|h| Some((*h, self.st.owner.get(h)?.clone()))).collect()
     }
     /// Open these apps, and put their windows where they belong: those that are open now, and those that come.
-    fn open_spots(&mut self, spots: &[Spot], signed_in: bool) {
-        let open = self.open_now();
+    /// Returns the windows that were there and are to be seen, the maximised ones first.
+    fn open_spots(&mut self, spots: &[Spot], signed_in: bool) -> Vec<isize> {
+        let mut open = self.open_now();
+        open.extend(self.re.seen.iter().filter(|(h, _)| !self.st.owner.contains_key(h) && wins::elsewhere(**h)).map(|(h, s)| (*h, s.app.clone())));
+        self.re.first.clear();
         self.re.waiting = Some((Opening::new(spots), Instant::now() + PLACES + Duration::from_millis(if signed_in { LATE } else { 0 })));
-        self.to_their_places();
+        let up = self.to_their_places();
+        let apps: Vec<(&str, &str)> = self.st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let alone: Vec<&str> = self.re.alone.iter().filter_map(|(aumid, exe)| smooth_core::tasks::match_app(aumid, exe, &apps)).map(|i| apps[i].0).collect();
+        let game = |id: &str| crate::app::known_game(&self.st.cfg, &apps.iter().find(|a| a.0 == id).map_or(id, |a| a.1).to_lowercase());
         let (late, now): (Vec<_>, Vec<_>) = missing(spots, &open.iter().map(|o| (o.0, o.1.as_str())).collect::<Vec<_>>())
-            .into_iter().partition(|a| signed_in && self.re.alone.contains(a));
+            .into_iter().filter(|a| !game(a)).partition(|a| signed_in && alone.contains(&a.as_str()));
         if !late.is_empty() {
             self.re.late = late;
             self.later(Tick::Reopen, LATE);
         }
         self.start_all(now);
+        up
     }
-    fn start_all(&mut self, apps: Vec<String>) {
+    fn start_all(&mut self, mut apps: Vec<String>) {
+        // Asked for twice before its window is there, an app is still started once.
+        self.re.started.retain(|s| s.1.elapsed() < Duration::from_secs(15));
+        apps.retain(|a| !self.re.started.iter().any(|s| s.0 == *a));
+        self.re.started.extend(apps.iter().map(|a| (a.clone(), Instant::now())));
         for (n, id) in apps.into_iter().enumerate() {
             self.starts(&id);
             // One after the other, each on its own: a question of Windows about one does not hold up the rest.
@@ -160,27 +194,43 @@ impl App {
         }
     }
     /// The windows have changed: is one of them waited for?
-    pub fn to_their_places(&mut self) {
-        let Some((mut opening, until)) = self.re.waiting.take() else { return };
+    pub fn to_their_places(&mut self) -> Vec<isize> {
+        let Some((mut opening, until)) = self.re.waiting.take() else { return vec![] };
         if until <= Instant::now() {
-            return;
+            return vec![];
         }
         let open = self.open_now();
         let found = opening.take(&open.iter().map(|o| (o.0, o.1.as_str())).collect::<Vec<_>>());
         self.re.waiting = Some((opening, until));
         if found.is_empty() {
-            return;
+            return vec![];
         }
         let all = screens();
+        let mut up = vec![];
         for (h, spot) in found {
+            self.re.started.retain(|s| s.0 != spot.app);
+            // A game is never touched, nor what fills the screen on purpose.
+            let game = self.st.wins.iter().find(|w| w.hwnd == h).is_some_and(|w| crate::app::known_game(&self.st.cfg, &w.exe.to_lowercase()));
+            if game || wins::fullscreen(h).is_some() {
+                continue;
+            }
+            // An app brings back its other windows at once or not at all. One that comes later was opened by hand.
+            let first = *self.re.first.entry(spot.app.clone()).or_insert_with(Instant::now);
+            if first.elapsed() > Duration::from_secs(8) && open.iter().any(|o| o.0 != h && o.1 == spot.app) {
+                continue;
+            }
             let own = all.iter().find(|s| s.1 == spot.screen);
             // The first is the main one.
             let Some(room) = own.or(all.first()).and_then(|s| room(s.0)) else { continue };
             wins::put(h, spot.on(room, own.is_some()), spot.max);
             if spot.min {
                 wins::minimize(h);
+            } else {
+                up.push((!spot.max, h));
             }
         }
+        up.sort_by_key(|u| u.0);
+        up.into_iter().map(|u| u.1).collect()
     }
 
     /// What is open now and may be opened again. Not ours, no games, nothing with more rights, and only what is in the list of apps
@@ -193,19 +243,27 @@ impl App {
         let mut out = vec![];
         for (h, id) in self.open_now() {
             let Some(w) = self.st.wins.iter().find(|w| w.hwnd == h) else { continue };
-            let ours = *self.re.ours.entry(h).or_insert_with(|| {
-                let st = &self.st;
-                let known = id == smooth_core::tasks::EXPLORER || st.apps.iter().any(|a| a.id == id) || st.pins().contains(&id) || st.shortcuts.iter().any(|s| s.file == id);
-                known && !id.starts_with("steam:") && !crate::parts::window(h, &w.exe) && !crate::app::known_game(&st.cfg, &w.exe.to_lowercase()) && (us || !wins::elevated(w.pid))
-            });
-            if !ours {
+            // These may change while the window is there; the rest does not.
+            let st = &self.st;
+            let known = id == smooth_core::tasks::EXPLORER || st.apps.iter().any(|a| a.id == id) || st.pins().contains(&id) || st.shortcuts.iter().any(|s| s.file == id);
+            if !known || id.starts_with("steam:") || crate::app::known_game(&st.cfg, &w.exe.to_lowercase()) {
+                continue;
+            }
+            if !*self.re.ours.entry(h).or_insert_with(|| !crate::parts::window(h, &w.exe) && (us || !wins::elevated(w.pid))) {
                 continue;
             }
             let Some((seen, max)) = wins::place(h) else { continue };
             let on = util::monitor_at(seen.cx() as i32, seen.cy() as i32);
             let (Some(room), Some(screen)) = (room(on), all.iter().find(|s| s.0 == on)) else { continue };
-            out.push(Spot::of(&id, &screen.1, seen, room, max, w.minimized));
+            let spot = Spot::of(&id, &screen.1, seen, room, max, w.minimized);
+            self.re.seen.insert(h, spot.clone());
+            out.push(spot);
         }
+        let here = &self.st.owner;
+        self.re.seen.retain(|h, _| here.contains_key(h) || wins::elsewhere(*h));
+        let mut away: Vec<_> = self.re.seen.iter().filter(|(h, _)| !here.contains_key(h)).collect();
+        away.sort_by_key(|x| *x.0);
+        out.extend(away.into_iter().map(|x| x.1.clone()));
         out
     }
     /// `Tick::Snapshot`, some seconds after the windows have changed, and before the session ends by our hand.
@@ -215,21 +273,25 @@ impl App {
         if self.run.trial || self.run.hands_off || !settled || self.st.cfg.general.reopen == Reopen::Never || self.st.apps.is_empty() {
             return;
         }
+        if let Some(t) = self.re.opening.filter(|t| *t > Instant::now()) {
+            return self.after(Tick::Snapshot, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 50);
+        }
         let now = self.spots_now();
-        if now != self.re.now {
-            self.re.now = now;
+        if self.re.now.as_ref() != Some(&now) {
+            self.re.now = Some(now);
             self.unsaved.session = true;
             self.after(Tick::Save, 10_000);
         }
     }
     pub fn session_spots(&self) -> &[Spot] {
-        &self.re.now
+        self.re.now.as_deref().unwrap_or_default()
     }
     /// Nothing is to be remembered any more.
     pub fn reopen_forget(&mut self) {
         self.reopen(false);
         self.st.last.clear();
-        self.re.now.clear();
+        self.re.now = None;
+        self.re.opening = None;
         self.unsaved.session = false;
         let _ = std::fs::remove_file(crate::app::file("session.json"));
     }
@@ -237,6 +299,8 @@ impl App {
     // Workspaces.
 
     pub fn save_workspace(&mut self) {
+        // Leaving a field writes its name down, so that comes first.
+        self.set_field(None);
         let spots = self.spots_now();
         if spots.is_empty() || self.st.spaces.len() >= WORKSPACES {
             return self.say(tr("Nothing to save"), tr("Open the apps first, then save them"));
@@ -248,8 +312,11 @@ impl App {
     }
     pub fn open_workspace(&mut self, n: usize) {
         let Some(w) = self.st.spaces.get(n).cloned() else { return };
-        self.close(false);
-        self.open_spots(&w.spots, false);
+        self.close(true);
+        // Those that are open already come up from behind the others.
+        for h in self.open_spots(&w.spots, false) {
+            wins::front(h);
+        }
     }
     pub fn delete_workspace(&mut self, n: usize) {
         // Leaving a field writes its name down, so that comes first.

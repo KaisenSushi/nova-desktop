@@ -43,26 +43,31 @@ impl Spot {
 
 /// Places that wait for their windows.
 #[derive(Clone, Debug, Default)]
-pub struct Opening(Vec<(Spot, isize)>);
+pub struct Opening {
+    places: Vec<(Spot, isize)>,
+    /// Each window once: one that comes back from another virtual desktop stays where it is by then.
+    done: Vec<isize>,
+}
 impl Opening {
     pub fn new(spots: &[Spot]) -> Opening {
-        Opening(spots.iter().map(|s| (s.clone(), 0)).collect())
+        Opening { places: spots.iter().map(|s| (s.clone(), 0)).collect(), done: vec![] }
     }
     /// Give the windows that are `open`, with their apps, the free places of their apps, each place once.
     pub fn take(&mut self, open: &[(isize, &str)]) -> Vec<(isize, Spot)> {
         // A splash screen gives its place back when it goes.
-        for p in &mut self.0 {
+        for p in &mut self.places {
             if !open.iter().any(|o| o.0 == p.1) {
                 p.1 = 0;
             }
         }
         let mut out = vec![];
         for (h, app) in open {
-            if self.0.iter().any(|p| p.1 == *h) {
+            if self.done.contains(h) {
                 continue;
             }
-            if let Some(p) = self.0.iter_mut().find(|p| p.1 == 0 && p.0.app == *app) {
+            if let Some(p) = self.places.iter_mut().find(|p| p.1 == 0 && p.0.app == *app) {
                 p.1 = *h;
+                self.done.push(*h);
                 out.push((*h, p.0.clone()));
             }
         }
@@ -125,6 +130,13 @@ mod tests {
         assert_eq!(o.take(&[(1, "web"), (3, "web"), (4, "web")]).iter().map(|x| x.0).collect::<Vec<_>>(), [3], "the third stays where it is");
         // The first was a splash screen.
         assert_eq!(o.take(&[(3, "web"), (5, "web"), (6, "notes")]).iter().map(|x| x.0).collect::<Vec<_>>(), [5, 6]);
+    }
+
+    #[test]
+    fn a_window_that_comes_back_is_left_alone() {
+        let mut o = Opening::new(&[spot("web")]);
+        assert_eq!(o.take(&[(1, "web")]).len(), 1);
+        assert!(o.take(&[]).is_empty() && o.take(&[(1, "web")]).is_empty());
     }
 
     #[test]

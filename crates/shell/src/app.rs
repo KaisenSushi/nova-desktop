@@ -439,7 +439,7 @@ impl App {
             a.remember_version();
         }
         // Also when nothing is to be asked now: switching that on does not ask in the middle of the day.
-        if !run.trial && !run.hands_off && crate::autostart::first("NovaReopen") {
+        if !run.trial && !run.hands_off && !crate::autostart::done("NovaReopen") {
             a.reopen_begin(store::load(&file("session.json")));
         }
         Ok(a)

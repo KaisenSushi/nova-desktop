@@ -750,12 +750,15 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        // This question stays for a minute: what is new goes before it.
+        let asks = self.toast.as_ref().is_some_and(|t| t.to == To::Reopen);
+        let fresh = self.code.as_ref().is_some_and(|c| c.news(self.cfg.alerts.seconds) > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
-        } else if shot.is_some() && shot > toast {
+        } else if shot.is_some() && (asks || shot > toast) {
             // Of these two whichever came last.
             Pill::Shot
-        } else if toast.is_some() {
+        } else if toast.is_some() && !(asks && fresh) {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
