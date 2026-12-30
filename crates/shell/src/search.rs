@@ -260,6 +260,11 @@ fn every(st: &State, q: &str, only: Only) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
+    for (n, w) in st.spaces.iter().enumerate().filter(|_| on(Only::Commands, true)) {
+        if let Some(s) = search::score(q, &w.name).max(search::score(q, tr("Workspace"))) {
+            v.push(hit(&w.name, &crate::reopen::names(st, &w.spots), IconRef::Glyph(g::WINDOW), tr("Workspace"), Act::OpenWorkspace(n), s + 10));
+        }
+    }
     for (name, url, glyph) in PAGES.iter().filter(|_| on(Only::Settings, cfg.settings)) {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));

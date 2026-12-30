@@ -17,6 +17,8 @@ pub enum Key {
     Win,
     /// Win+1…9, counted from 0; with Shift: a new window.
     App(usize, bool),
+    /// Win+Alt+1…9, counted from 0.
+    Workspace(usize),
     Quick,
     /// Win+N: the notifications in the home panel.
     Notifications,
@@ -61,6 +63,8 @@ pub static SMOOTH_SNIP: AtomicBool = AtomicBool::new(false);
 /// Print Screen opens the snipping tool, as it does in Windows unless that is switched off there.
 pub static PRINT: AtomicBool = AtomicBool::new(false);
 pub fn mark_snip() { SNIP.store(unsafe { GetTickCount64() }, Relaxed); }
+/// How many workspaces there are: Win+Alt+1 up to that number is ours, the rest stays with Windows.
+pub static WORKSPACES: AtomicU32 = AtomicU32::new(0);
 pub static SETTINGS_KEY: AtomicU32 = AtomicU32::new(0);
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
@@ -341,6 +345,11 @@ impl Machine {
                 self.kept = true;
                 return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
             }
+            // AltGr comes with Ctrl and stays out.
+            if self.alt && !ctrl && !self.shift && matches!(vk, 0x31..=0x39) && u32::from(vk - 0x31) < WORKSPACES.load(Relaxed) {
+                (self.kept, self.alt_kept) = (true, true);
+                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Workspace(vk as usize - 0x31)) };
+            }
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x49 if SETTINGS_KEY.load(Relaxed) == 1 + self.shift as u32 => Some(Key::Settings),
@@ -488,7 +497,7 @@ fn window(h: isize) -> HWND {
 fn share(on: bool) {
     let h = HOST.load(Relaxed);
     if h != 0 {
-        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | (PRINT.load(Relaxed) as usize) << 12 | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &UNUSED, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
+        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | (PRINT.load(Relaxed) as usize) << 12 | (WORKSPACES.load(Relaxed) as usize & 15) << 13 | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &UNUSED, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
         unsafe {
             let _ = SetPropW(window(h), NOTE, Some(HANDLE(bits as _)));
         }
@@ -517,6 +526,7 @@ fn ours_to_answer() -> bool {
             let bits = GetPropW(window(host), NOTE).0 as usize;
             SETTINGS_KEY.store(((bits >> 10) & 3) as u32, Relaxed);
             PRINT.store(bits >> 12 & 1 != 0, Relaxed);
+            WORKSPACES.store((bits >> 13 & 15) as u32, Relaxed);
             for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &UNUSED, &SMOOTH_SNIP].iter().enumerate() {
                 b.store(bits >> i & 1 != 0, Relaxed);
             }
@@ -569,6 +579,7 @@ impl Key {
             Key::Find => (18, 0),
             Key::SwitchOpen(back) => (19, back as isize),
             Key::Settings => (21, 0),
+            Key::Workspace(n) => (22, n as isize),
             Key::Native(k, shift) => (15, (k as isize) << 1 | shift as isize),
         }
     }
@@ -589,6 +600,7 @@ impl Key {
             13 => Key::Notifications,
             14 => Key::Sound,
             21 => Key::Settings,
+            22 => Key::Workspace((b as usize).min(8)),
             15 => Key::Native((b >> 1) as u16, b & 1 != 0),
             16 => Key::Files,
             18 => Key::Find,
@@ -952,11 +964,30 @@ mod tests {
     }
     #[test]
     fn keys_survive_the_way_to_the_shell() {
-        for k in [Key::Win, Key::App(8, true), Key::App(0, false), Key::Quick, Key::Tray, Key::Search, Key::Clips, Key::Switch(true), Key::Switch(false), Key::SwitchDone, Key::SwitchKey(0x31), Key::VolumeUp, Key::VolumeDown, Key::Mute, Key::Notifications, Key::Sound, Key::Files, Key::Native(0x53, true)] {
+        for k in [Key::Win, Key::App(8, true), Key::App(0, false), Key::Quick, Key::Tray, Key::Search, Key::Clips, Key::Switch(true), Key::Switch(false), Key::SwitchDone, Key::SwitchKey(0x31), Key::VolumeUp, Key::VolumeDown, Key::Mute, Key::Notifications, Key::Sound, Key::Files, Key::Workspace(8), Key::Native(0x53, true)] {
             let (a, b) = k.pack();
             assert_eq!(Key::unpack(a, b), Some(k));
         }
         assert_eq!(Key::unpack(0, 0), None);
+    }
+    #[test]
+    fn a_workspace_for_each_number_there_is() {
+        const N3: u16 = 0x33;
+        const N4: u16 = 0x34;
+        WORKSPACES.store(3, Relaxed);
+        for first in [[LWIN, ALT], [ALT, LWIN]] {
+            let v = run(&mut Machine::default(), &ALL, &[(first[0], true), (first[1], true), (N3, true), (N3, true), (N3, false), (first[1], false), (first[0], false)]);
+            assert_eq!((v[2].key, v[2].swallow), (Some(Key::Workspace(2)), true));
+            assert_eq!((v[3].key, v[3].swallow, v[4].swallow), (None, true, true), "once, however long it is held");
+            assert!(v[5..].iter().all(|v| v.key.is_none()), "start does not open afterwards");
+        }
+        let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (ALT, true), (N4, true), (N4, false)]);
+        assert_eq!((v[2].key, v[2].swallow), (None, false), "there is no fourth");
+        for with in [VK_LSHIFT.0, VK_LCONTROL.0] {
+            let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (with, true), (ALT, true), (N3, true)]);
+            assert!(!matches!(v[3].key, Some(Key::Workspace(_))));
+        }
+        WORKSPACES.store(0, Relaxed);
     }
     #[test]
     fn sound_shortcut() {

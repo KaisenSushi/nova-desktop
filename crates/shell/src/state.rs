@@ -119,6 +119,8 @@ pub enum Field {
     Greeting,
     /// A pattern of what the search leaves out.
     Hide,
+    /// The name of a workspace, by its number.
+    Workspace(u8),
     /// One of the main colours of the theme in use.
     Colour(smooth_core::config::Paint),
 }
@@ -182,6 +184,11 @@ pub enum Act {
     GroupPin(String, Option<String>),
     ViewFolder(Option<String>),
     AllApps(bool),
+    /// Open the apps from last time, or not.
+    Reopen(bool),
+    SaveWorkspace,
+    OpenWorkspace(usize),
+    DeleteWorkspace(usize),
     RemoveFolder(String),
     Uninstall(String),
     HideApp(String),
@@ -332,6 +339,8 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
+    /// It asks whether the apps from last time are to be opened.
+    Reopen,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -465,6 +474,9 @@ pub struct State {
     pub all_apps: bool,
     /// Sums that were copied and what they came to, the last one first. Only until Nova ends.
     pub sums: Vec<(String, String)>,
+    /// What was open at the end of the last session, until it is opened again.
+    pub last: Vec<smooth_core::reopen::Spot>,
+    pub spaces: Vec<smooth_core::reopen::Workspace>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -607,6 +619,8 @@ impl State {
             folder_view: None,
             all_apps: false,
             sums: vec![],
+            last: vec![],
+            spaces: vec![],
             drafts: Default::default(),
             field: None,
             results: vec![],

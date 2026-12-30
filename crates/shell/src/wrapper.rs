@@ -346,7 +346,7 @@ fn over(code: u32) -> bool {
     std::thread::sleep(Duration::from_secs(2));
     ending()
 }
-fn ending() -> bool {
+pub fn ending() -> bool {
     unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 fn desk_there() -> bool {

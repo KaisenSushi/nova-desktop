@@ -173,6 +173,10 @@ impl App {
                 self.st.all_apps = on;
                 self.dirty |= topic::VIEW;
             }
+            Act::Reopen(yes) => self.reopen(yes),
+            Act::SaveWorkspace => self.save_workspace(),
+            Act::OpenWorkspace(n) => self.open_workspace(n),
+            Act::DeleteWorkspace(n) => self.delete_workspace(n),
             Act::GroupPin(id, name) => {
                 if self.panel() != Some(&What::Start) { self.open(What::Start, None, None); }
                 self.st.drafts.remove(&Field::Search);
@@ -398,6 +402,9 @@ impl App {
 
             Act::Session(s) => {
                 self.close(false);
+                if !matches!(s, Session::Lock | Session::Sleep) {
+                    self.snapshot();
+                }
                 self.save();
                 match s {
                     Session::Lock => util::session::lock(),
@@ -881,7 +888,7 @@ impl App {
                     });
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::Greeting | Field::Colour(_) => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Greeting | Field::Workspace(_) | Field::Colour(_) => self.set_field(None),
         }
     }
     /// What was typed belongs to the theme it was typed for.
@@ -898,6 +905,7 @@ impl App {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Greeting => self.set(|c| c.bar.text = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Workspace(n) => self.name_workspace(n as usize, &t),
             Field::Colour(p) => {
                 let (dark, now) = (self.st.cfg.look.dark(self.st.look.dark), self.st.cfg.look.paint(p, (self.st.look.dark, self.st.look.accent), self.st.accent));
                 match smooth_core::color::Color::parse(&t) {

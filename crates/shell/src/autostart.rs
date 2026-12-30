@@ -56,23 +56,32 @@ fn all() -> Vec<What> {
     out
 }
 
-/// True the first time in this session.
-fn first() -> bool {
+/// What starts with Windows, as pairs of an id, or nothing, and the file of the program.
+pub fn programs() -> Vec<(String, String)> {
+    let files = all().into_iter().filter_map(|w| match w {
+        What::Line(l) => program(&l),
+        What::File(f) => Some(smooth_platform::apps::behind(&f).0),
+    });
+    files.map(|f| (String::new(), f)).chain(startup::apps::tasks().into_iter().filter(|t| t.enabled).map(|t| (t.aumid.unwrap_or_default(), t.exe))).collect()
+}
+
+/// True the first time in this session, for each `name`.
+pub fn first(name: &str) -> bool {
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut id = 0;
     if unsafe { ProcessIdToSessionId(std::process::id(), &mut id) }.is_err() {
         return false;
     }
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{id}");
-    if util::reg_keys(HKEY_CURRENT_USER, &key).iter().any(|k| k == "NovaPrograms") {
+    if util::reg_keys(HKEY_CURRENT_USER, &key).iter().any(|k| k == name) {
         return false;
     }
     // It is gone by itself after signing out.
-    util::reg_volatile(HKEY_CURRENT_USER, &key, "NovaPrograms").is_ok()
+    util::reg_volatile(HKEY_CURRENT_USER, &key, name).is_ok()
 }
 
 pub fn run() {
-    if !first() {
+    if !first("NovaPrograms") {
         return;
     }
     // Explorer, should it come back in this session, is not to do it again.

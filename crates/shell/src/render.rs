@@ -203,6 +203,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.results = crate::search::results(st, "no");
             What::Find
         }
+        "settings-workspaces" => {
+            st.last = spots();
+            st.spaces = ["Work", "Evening"].map(|n| smooth_core::reopen::Workspace { name: n.into(), spots: spots() }).into();
+            for (n, w) in st.spaces.iter().enumerate() {
+                st.drafts.insert(Field::Workspace(n as u8), TextBox::new(&w.name));
+            }
+            What::Settings(Page::General)
+        }
         "start-all" => {
             st.all_apps = true;
             What::Start
@@ -330,6 +338,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
+                    "reopen" => {
+                        st.last = spots();
+                        let n = os::notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: "Open the apps from last time?".into(), body: crate::reopen::names(st, &st.last), at: 0, face: None, link: None };
+                        st.toast = Some(Toast { note: n, until: soon, to: To::Reopen });
+                    }
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
@@ -499,6 +512,12 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         return;
     }
     p.stroke(r, radius, 1.0, st.pal.rim);
+}
+
+/// Some apps with places, for the pictures.
+fn spots() -> Vec<smooth_core::reopen::Spot> {
+    let r = rect(0.0, 0.0, 1920.0, 1040.0);
+    ["Notes", "Calc", "MSEdge", "Paint"].map(|a| smooth_core::reopen::Spot::of(a, "", r, r, false, false)).into()
 }
 
 /// One view the way the compositor would show it.
@@ -796,7 +815,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

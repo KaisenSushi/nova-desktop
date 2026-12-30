@@ -401,6 +401,38 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
         true
     }
 }
+/// Put window `h` where `seen` of it will be seen, or maximised on the screen that is on. `false` when Windows does not allow it.
+pub fn put(h: isize, seen: Rect, maximized: bool) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        let dpi = |m: HMONITOR| {
+            let (mut x, mut y) = (96, 96);
+            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+            x as f32
+        };
+        let to = MonitorFromPoint(POINT { x: seen.cx() as i32, y: seen.cy() as i32 }, MONITOR_DEFAULTTONEAREST);
+        let k = dpi(to) / dpi(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+        let sizes = GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
+        let mut r = RECT::default();
+        let mut q = RECT::default();
+        let plain = !IsIconic(w).as_bool() && !IsZoomed(w).as_bool() && GetWindowRect(w, &mut r).is_ok();
+        let edges = if plain && DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
+            [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32 * k)
+        } else if sizes {
+            let e = 7.0 * dpi(to) / 96.0;
+            [e, 0.0, e, e]
+        } else {
+            [0.0; 4]
+        };
+        let [l, t, right, b] = edges;
+        let mut place = rect(seen.x - l, seen.y - t, seen.w + l + right, seen.h + t + b);
+        if !sizes && plain {
+            // One that has only this size keeps it.
+            (place.w, place.h) = ((r.right - r.left) as f32 * k, (r.bottom - r.top) as f32 * k);
+        }
+        move_to(h, &Landing { monitor: id_of(to), seen, place, maximized: maximized && sizes })
+    }
+}
 fn id_of(m: HMONITOR) -> isize {
     m.0 as isize
 }

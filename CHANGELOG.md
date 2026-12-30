@@ -1,5 +1,8 @@
 ## 0.3.0
 
+- The apps from last time: after signing in Nova asks whether to open them again, and puts their windows where they were. It can also do that
+  always, or never (Settings, General). Only the apps and their places are remembered, on this computer, and not what was open in them.
+- Workspaces: save what is open now under a name, and open it together later from the settings, from the search or with Win+Alt+1 to 9.
 - A weak Wi-Fi signal no longer looks like a smaller sign: what is missing is there too, faintly.
 
 ## 0.2.0

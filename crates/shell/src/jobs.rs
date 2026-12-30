@@ -35,6 +35,8 @@ pub enum Msg {
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens((bool, Vec<os::power::Screen>)),
+    /// What starts with Windows: ids and files.
+    StartList(Vec<(String, String)>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),

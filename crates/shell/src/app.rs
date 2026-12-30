@@ -84,6 +84,10 @@ pub enum Tick {
     Calendars,
     Github,
     Agents,
+    /// The apps from last time: ask, or look whether one still has not started.
+    Reopen,
+    /// Write down what is open.
+    Snapshot,
     /// What an update has left behind can go.
     Clean,
     Save,
@@ -118,6 +122,8 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub learned: bool,
+    pub session: bool,
+    pub spaces: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -179,6 +185,7 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     /// What waits for the end of the game.
     put_off: Vec<Tick>,
+    pub re: crate::reopen::Reopening,
     pub unsaved: Unsaved,
     /// The strength of the glass the file windows were told last.
     told_tint: f32,
@@ -292,6 +299,8 @@ impl App {
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.learned = store::load(&file("learned.json"));
+        st.spaces = store::load(&file("workspaces.json"));
+        st.spaces.truncate(smooth_core::reopen::WORKSPACES);
         // The first time it begins with what Windows knows. An empty file means that it was cleared.
         let first = st.cfg.search.learn && !file("learned.json").exists();
         if first {
@@ -344,6 +353,7 @@ impl App {
             dirty: topic::ALL,
             timers: vec![],
             put_off: vec![],
+            re: Default::default(),
             unsaved: Unsaved { learned: first, ..Unsaved::default() },
             lister: wins::Lister::default(),
             walls: HashMap::new(),
@@ -427,6 +437,10 @@ impl App {
         }
         if !run.hands_off {
             a.remember_version();
+        }
+        // Also when nothing is to be asked now: switching that on does not ask in the middle of the day.
+        if !run.trial && !run.hands_off && crate::autostart::first("NovaReopen") {
+            a.reopen_begin(store::load(&file("session.json")));
         }
         Ok(a)
     }
@@ -685,9 +699,12 @@ impl App {
                     }
                 }
                 self.shot_expires();
+                self.ask_again();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::Paste => self.go_on_pasting(),
+            Tick::Reopen => self.reopen_now(),
+            Tick::Snapshot => self.snapshot(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
             Tick::Windows => {
@@ -1112,6 +1129,7 @@ impl App {
                     self.dirty |= topic::NET;
                 }
             }
+            Msg::StartList(v) => self.start_list(v),
             Msg::Screens((changed, v)) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
                     if let Some(s) = v.iter().filter(|_| changed).find(|s| st.screens.iter().any(|old| old.monitor == s.monitor && (old.level - s.level).abs() >= 0.009)) {
@@ -1552,7 +1570,7 @@ impl App {
             self.volume_shown();
         }
     }
-    fn take_keys(&self) {
+    pub fn take_keys(&self) {
         let g = &self.st.general();
         let on = !self.run.trial && !self.game;
         // Start can stay enabled while Explorer owns the taskbar.
@@ -1565,6 +1583,7 @@ impl App {
         keys::PRINT.store(snip && print, Relaxed);
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && win, Relaxed);
+        keys::WORKSPACES.store(if on && win { self.st.spaces.len() as u32 } else { 0 }, Relaxed);
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
@@ -1749,6 +1768,8 @@ impl App {
         if self.unsaved.learned {
             self.after(Tick::Save, 400);
         }
+        self.to_their_places();
+        self.after(Tick::Snapshot, 5000);
         self.tune();
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
@@ -1792,7 +1813,7 @@ impl App {
         }
         let front_is_game = !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
+            let known = known_game(&self.st.cfg, &exe);
             wins::fullscreen(front).is_some() && known || wins::game_running()
         };
         let front_is_shell_overlay = (self.game && !front_is_game && wins::shell_overlay(front)) || wins::screenshot_in_progress();
@@ -2123,6 +2144,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.colour_drafts();
+                self.workspace_drafts();
                 self.st.autostart = crate::install::autostart();
             }
             _ => {}
@@ -2543,6 +2565,12 @@ impl App {
                 os::files::warm();
             }
         }
+        if was.general.reopen != now.general.reopen {
+            if now.general.reopen == smooth_core::config::Reopen::Never {
+                self.reopen_forget();
+            }
+            self.after(Tick::Snapshot, 1000);
+        }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
@@ -2591,6 +2619,12 @@ impl App {
         if u.learned {
             ok &= store::save(&file("learned.json"), &st.learned).is_ok();
         }
+        if u.session {
+            ok &= store::save(&file("session.json"), &self.session_spots()).is_ok();
+        }
+        if u.spaces {
+            ok &= store::save(&file("workspaces.json"), &self.st.spaces).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2625,6 +2659,10 @@ impl App {
     }
 }
 
+/// Is that a game? `exe` in small letters.
+pub fn known_game(cfg: &Config, exe: &str) -> bool {
+    exe.contains("\\steamapps\\common\\") || cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(exe)
+}
 /// Tell the search where files are looked for.
 fn look_in(c: &Config) {
     os::files::configure(c.search.places.clone().unwrap_or_else(os::files::usual), &c.search.hide);

@@ -16,6 +16,7 @@ pub mod looks;
 pub mod pages;
 pub mod quickadd;
 pub mod release;
+pub mod reopen;
 pub mod removal;
 pub mod search;
 pub mod stash;

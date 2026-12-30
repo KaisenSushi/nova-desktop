@@ -253,6 +253,24 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Power screen"), tr("Power opens over the whole screen instead of a menu"), cfg.general.power_screen, |c| c.general.power_screen ^= true);
             l.toggle(tr("Gaming mode"), tr("Comes on by itself in full-screen games: the bar hides and background checks wait"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            l.section(tr("Open apps"));
+            l.pick(tr("Apps from last time"), tr("Opens them after you sign in, in their places"), picks!(cfg.general.reopen, general.reopen; tr("Ask") => Reopen::Ask, tr("Always") => Reopen::Always, tr("Never") => Reopen::Never));
+            if !st.last.is_empty() {
+                l.button(tr("Last time"), &crate::reopen::names(st, &st.last), tr("Open"), Act::Reopen(true));
+            }
+            l.section(tr("Workspaces"));
+            for (n, w) in st.spaces.iter().enumerate() {
+                let Some(q) = l.row(&format!("Win + Alt + {}", n + 1), &crate::reopen::names(st, &w.spots), 316.0) else { continue };
+                let mut r = rect(q.right() - 316.0, q.cy() - 16.0, 316.0, 32.0);
+                l.ui.button(r.cut_right(78.0), None, tr("Delete"), Kind::Normal, Act::DeleteWorkspace(n)).detail = w.name.clone();
+                r.cut_right(8.0);
+                l.ui.button(r.cut_right(70.0), None, tr("Open"), Kind::Normal, Act::OpenWorkspace(n)).detail = w.name.clone();
+                r.cut_right(8.0);
+                l.ui.field(r, Field::Workspace(n as u8), &w.name, None, 13.0);
+            }
+            if st.spaces.len() < smooth_core::reopen::WORKSPACES {
+                l.button(tr("Save what is open now"), tr("The apps and their places, to open them together again"), tr("Save"), Act::SaveWorkspace);
+            }
             l.section(tr("With Windows"));
             if !p.fixed() {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
@@ -567,6 +585,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Alt + Space", tr("Quick search")),
                 ("Win + 1…9", tr("Open or switch to an app on the bar")),
                 ("Win + Shift + 1…9", tr("New window of that app")),
+                ("Win + Alt + 1…9", tr("Open a workspace, see General")),
                 ("Win + A", tr("Quick settings")),
                 ("Win + N", tr("Notifications")),
                 ("Win + B", tr("Apps in the background")),

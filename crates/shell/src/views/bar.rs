@@ -129,6 +129,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
+                        // It has buttons of its own.
+                        To::Reopen => Act::None,
                     },
                 )
             }
@@ -685,7 +687,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(8.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, to, .. }) = &st.toast else { return };
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
@@ -701,8 +703,16 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
             f.gap(8.0);
+            let asks = *to == To::Reopen;
+            if asks {
+                let w = f.sh.measure(tr("Open"), 13.0, 600, None).0.ceil() + 28.0;
+                f.add(w, |ui, r| {
+                    ui.button(r.center(w, 30.0), None, tr("Open"), Kind::Primary, Act::Reopen(true)).detail = n.title.clone();
+                });
+                f.gap(6.0);
+            }
             f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), if asks { Act::Reopen(false) } else { Act::NoteDismiss(n.id) });
             });
             f.gap(12.0);
         }

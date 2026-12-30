@@ -18,6 +18,7 @@ mod parts;
 mod permanent;
 mod pick;
 mod render;
+mod reopen;
 mod search;
 mod draw;
 mod snip;

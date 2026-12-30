@@ -167,6 +167,7 @@ pub struct General {
     pub win_key: bool,
     pub alt_tab: bool,
     pub switcher: Switcher,
+    pub reopen: Reopen,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
@@ -290,6 +291,10 @@ impl Look {
     }
 }
 
+choice!(
+    /// The apps that were open at the end of the last session, after signing in.
+    Reopen { Ask, Always, Never }
+);
 /// The sign on the start button, in the colour of the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -548,6 +553,7 @@ impl Default for General {
             settings_key: 0,
             clock: Clock::Auto,
             switcher: Switcher::Grid,
+            reopen: Reopen::Ask,
             week_starts_monday: true,
             power_screen: false,
         }
