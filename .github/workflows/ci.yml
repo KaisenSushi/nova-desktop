@@ -19,5 +19,6 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable
       # What does not need a desktop with a taskbar.
       - run: cargo test --locked -p smooth-core -p smooth-motion -p smooth-shapes -p winrust-common
+      - run: cargo build --profile fast --locked -p nova-dark
       - run: cargo build --profile fast --locked -p smooth-shell
       - run: target\fast\nova-desktop.exe --version

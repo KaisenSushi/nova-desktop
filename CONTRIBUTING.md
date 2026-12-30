@@ -7,6 +7,7 @@ Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules mu
 [Rust](https://rustup.rs) and the Visual Studio C++ build tools are all that is needed.
 
 ```
+cargo build -p nova-dark --profile fast        the dark look for old windows of Windows; first, as it goes into the program
 cargo build -p smooth-shell --profile fast     builds in seconds, runs like the release
 target\fast\nova-desktop.exe --try           beside your taskbar, no keys taken
 ```
@@ -35,6 +36,7 @@ cargo test --workspace
    and keeps your user name out of the file, which otherwise has the paths of all crates in it:
    ```
    $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$env:USERPROFILE=~"
+   cargo build --release -p nova-dark
    cargo build --release -p smooth-shell
    ```
    After a change to the dependencies also renew [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt).

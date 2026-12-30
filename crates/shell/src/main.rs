@@ -4,6 +4,7 @@ mod app;
 mod autostart;
 mod clips;
 mod corners;
+mod dark;
 mod drop;
 mod guard;
 mod icons;
@@ -114,6 +115,9 @@ fn main() {
         }
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), args.get(3..).unwrap_or_default()),
         "--keys" => win::keys_above(),
+        dark::WATCH => dark::watch(),
+        dark::ON => std::process::exit(dark::set(true, arg(1)) as i32),
+        dark::OFF => std::process::exit(dark::set(false, arg(1)) as i32),
         // The first word is the program that was asked for.
         start::OLD_TASKMGR => start::taskmgr(&args.get(2..).unwrap_or_default().join(" "), true),
         // The shell of an earlier version, which stays until an administrator renews it, asks for its task manager so.

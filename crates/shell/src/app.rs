@@ -300,9 +300,12 @@ impl App {
             }
             keys::HOST.store(host, Relaxed);
             crate::install::keys_run();
+            crate::dark::look(&st.cfg.look);
+            crate::dark::run();
         }
         st.autostart = crate::install::autostart();
         st.corners = (crate::corners::now(), crate::corners::now());
+        st.dark_tools = crate::dark::on();
         st.permanent = Permanent { on: crate::permanent::chosen(), active: shell::active(), ..Default::default() };
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -1150,6 +1153,14 @@ impl App {
             Msg::Look => self.look_around(),
             Msg::Swapped(Ok(())) => self.quit(),
             Msg::Permanent(done) => self.permanent_done(done),
+            Msg::DarkTools(done) => {
+                st.dark_tools = crate::dark::on();
+                self.dirty |= topic::VIEW;
+                let text = crate::dark::text(done);
+                if !text.is_empty() {
+                    self.say(tr("Old Windows windows"), text);
+                }
+            }
             Msg::Swapped(Err(e)) => {
                 st.update = Stage::Failed(e);
                 self.dirty |= topic::VIEW;
@@ -2511,6 +2522,9 @@ impl App {
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
+        }
+        if (was.look.old_tools, was.look.tint) != (now.look.old_tools, now.look.tint) {
+            crate::dark::look(&now.look);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

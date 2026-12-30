@@ -188,6 +188,8 @@ pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
     pub icons: Icons,
+    /// How they look where they are dark at all.
+    pub old_tools: OldTools,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`, `wallpaper` or `windows`; empty is the colour of the text.
@@ -201,6 +203,15 @@ pub struct Look {
     /// What the user has changed in the two themes.
     pub black: Colours,
     pub white: Colours,
+}
+/// Windows' own old tools, such as the Device Manager.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OldTools {
+    #[default]
+    Black,
+    /// Frosted glass, as dark as ours.
+    Glass,
 }
 /// `#rrggbb`; empty is Nova's own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -497,6 +508,7 @@ impl Default for Look {
             theme: Theme::Dark,
             glass: Glass::Live,
             icons: Icons::Original,
+            old_tools: OldTools::Black,
             tint: Look::TINT,
             accent: String::new(),
             font: String::new(),

@@ -533,6 +533,15 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::CornersApply => crate::corners::apply(self.st.corners.1, self.run.trial),
+            Act::DarkTools(to) => {
+                if let Some(look) = to {
+                    self.set(|c| c.look.old_tools = look);
+                }
+                if to.is_some() != self.st.dark_tools || to.is_some() && !crate::dark::current() {
+                    let link = self.link.clone();
+                    util::thread("dark", move || link.send(jobs::Msg::DarkTools(crate::dark::ask(to.is_some()))));
+                }
+            }
             Act::Permanent(_) if self.st.permanent.busy => {}
             Act::Permanent(on) => self.permanent(on),
             Act::PermanentLater => {

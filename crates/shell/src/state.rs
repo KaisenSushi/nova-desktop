@@ -250,6 +250,8 @@ pub enum Act {
     Autostart(bool),
     /// Be the shell of Windows from the next sign-in on, or not any more.
     Permanent(bool),
+    /// Windows' own old tools: `None` as Windows made them, else dark in one of these ways.
+    DarkTools(Option<smooth_core::config::OldTools>),
     /// The corners of all windows, chosen but not yet applied.
     Corners(Option<u8>),
     CornersApply,
@@ -476,6 +478,8 @@ pub struct State {
     pub main: isize,
     pub autostart: bool,
     pub permanent: Permanent,
+    /// Windows' own old tools are dark.
+    pub dark_tools: bool,
     /// The corners of all windows, as they are and as they are wanted. `None`: as Windows made them.
     pub corners: (Option<u8>, Option<u8>),
     /// Cleaning up (`None`), or the memory that gave.
@@ -604,6 +608,7 @@ impl State {
             main: 0,
             autostart: false,
             permanent: Permanent::default(),
+            dark_tools: false,
             corners: (None, None),
             freed: None,
             update: Default::default(),

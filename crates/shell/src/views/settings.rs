@@ -286,6 +286,14 @@ fn rows(l: &mut List, p: Page) {
             let dark = cfg.look.dark(st.look.dark);
             l.section(tr("Theme"));
             l.pick(tr("Colour"), "", picks!(cfg.look.theme, look.theme; tr("Black") => Theme::Dark, tr("White") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            if crate::dark::possible() || st.dark_tools {
+                let is = |x| st.dark_tools && cfg.look.old_tools == x;
+                l.choose(tr("Old Windows windows"), tr("Device Manager, Control Panel, Sound…"), &[
+                    (tr("Off").into(), !st.dark_tools, Act::DarkTools(None)),
+                    (tr("Black").into(), is(OldTools::Black), Act::DarkTools(Some(OldTools::Black))),
+                    (tr("Frosted").into(), is(OldTools::Glass), Act::DarkTools(Some(OldTools::Glass))),
+                ]);
+            }
             l.section(tr("Material"));
             materials(l);
             if cfg.look.glass != Glass::Solid {

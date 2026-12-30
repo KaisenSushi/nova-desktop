@@ -44,6 +44,7 @@ It changes nothing inside other programs, installs no driver, and hides while a 
 [Rust](https://rustup.rs) and the Visual Studio C++ build tools are all that is needed.
 
 ```
+cargo build -p nova-dark --profile fast        the dark look for old windows of Windows; first, as it goes into the program
 cargo build -p smooth-shell --profile fast     builds quickly, runs like the release
 target\fast\nova-desktop.exe --try            beside the taskbar, no keys taken
 target\fast\nova-desktop.exe --quit           ends it

@@ -528,6 +528,7 @@ fn set_up(r: &Reg, sid: &str) -> Result<()> {
     let autostart = install::autostart() || util::reg_u32(r.user.0, &r.mine(OWN), "Autostart") == Some(1);
     let setup = take(r, &to, &me, autostart);
     install::keys_renew();
+    crate::dark::renew();
     setup?;
     if autostart {
         stage("Disable ordinary autostart", install::set_autostart(false))?;

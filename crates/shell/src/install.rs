@@ -118,6 +118,7 @@ pub fn keys_remove() -> Done {
     keys_end();
     crate::permanent::give_taskmgr();
     task::remove(KEYS)?;
+    crate::dark::remove();
     let to = keys_file();
     if to.exists() {
         std::fs::remove_file(&to).map_err(wrong)?;
@@ -234,11 +235,12 @@ pub fn uninstall() -> Done {
     crate::parts::give_folders();
     taskbar::restore();
     set_autostart(false)?;
-    if keys_file().exists() || crate::permanent::wrapper().exists() {
+    if keys_file().exists() || crate::dark::there_for_anyone() || crate::permanent::wrapper().exists() {
         util::run(&exe().to_string_lossy(), "--keys-remove", true);
         // Our own file may be about to go.
         std::thread::sleep(Duration::from_secs(2));
     }
+    crate::dark::forget();
     let _ = std::fs::remove_file(shortcut());
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.

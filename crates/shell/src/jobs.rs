@@ -47,6 +47,8 @@ pub enum Msg {
     Fetched(Result<smooth_core::release::Version, String>),
     /// It has taken the place of this one, which can end.
     Swapped(Result<(), String>),
+    /// Windows' own tools were made dark, or light again.
+    DarkTools(crate::permanent::Outcome),
     /// Permanent mode was switched, or not.
     Permanent(crate::permanent::Outcome),
     /// How much memory the cleaning gave.
