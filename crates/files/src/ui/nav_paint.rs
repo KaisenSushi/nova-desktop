@@ -48,6 +48,11 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
         }
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
+            if it.glyph == DIVIDER {
+                let y = y + nav_h(it) / 2;
+                fill(dc, rc(sc(18), y, right - sc(10), y + 1), pal().line, 0);
+                continue;
+            }
             if it.path.as_os_str().is_empty() {
                 paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
                 continue;

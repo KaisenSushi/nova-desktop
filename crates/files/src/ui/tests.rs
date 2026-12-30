@@ -25,7 +25,7 @@ mod nav_tests {
     #[test]
     fn pins_and_favorites_have_separate_drag_ranges_and_gaps() {
         use super::{FAVORITES, FAVORITE_GLYPH, NAVSCROLL, NavItem, PIN_COUNT, drag_gap, drag_range, set_dpi};
-        use super::nav_pins::NAV;
+        use super::nav_pins::{NAV, divider};
         let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         set_dpi(96);
         NAVSCROLL.set(0);
@@ -33,29 +33,31 @@ mod nav_tests {
         NAV.with_borrow_mut(|n| *n = vec![
             item("", ""), // 0: Quick access heading
             item(r"C:\Users\me", "\u{E80F}"), // 1: Home
-            item(r"C:\Desktop", "\u{E7F4}"), // 2: pin 0
-            item(r"C:\Downloads", "\u{E896}"), // 3: pin 1
-            item(FAVORITES, "\u{E70D}"), // 4: Favorites toggle
-            item(r"C:\Work", FAVORITE_GLYPH), // 5: fav 0
-            item(r"C:\Docs", FAVORITE_GLYPH), // 6: fav 1
-            item(r"C:\Art", FAVORITE_GLYPH), // 7: fav 2
+            divider(), // 2: the line below Home
+            item(r"C:\Desktop", "\u{E7F4}"), // 3: pin 0
+            item(r"C:\Downloads", "\u{E896}"), // 4: pin 1
+            item(FAVORITES, "\u{E70D}"), // 5: Favorites toggle
+            item(r"C:\Work", FAVORITE_GLYPH), // 6: fav 0
+            item(r"C:\Docs", FAVORITE_GLYPH), // 7: fav 1
+            item(r"C:\Art", FAVORITE_GLYPH), // 8: fav 2
         ]);
         PIN_COUNT.set(2);
         assert_eq!(drag_range(0), None);
         assert_eq!(drag_range(1), None);
-        assert_eq!(drag_range(2), Some(2..4));
-        assert_eq!(drag_range(3), Some(2..4));
-        assert_eq!(drag_range(4), None);
-        assert_eq!(drag_range(5), Some(5..8));
-        assert_eq!(drag_range(7), Some(5..8));
-        // Gap 0 above first favorite, 1 between first and second, 3 below last
-        let y_fav0 = 8 + 38 + 34 * 4; // top padding + heading + Home + 2 pins + Favorites row
-        assert_eq!(drag_gap(y_fav0, 5..8), 0);
-        assert_eq!(drag_gap(y_fav0 + 17, 5..8), 1);
-        assert_eq!(drag_gap(y_fav0 + 34 * 3, 5..8), 3);
-        // Single favorite is not draggable
-        NAV.with_borrow_mut(|n| n.truncate(6));
+        assert_eq!(drag_range(2), None);
+        assert_eq!(drag_range(3), Some(3..5));
+        assert_eq!(drag_range(4), Some(3..5));
         assert_eq!(drag_range(5), None);
+        assert_eq!(drag_range(6), Some(6..9));
+        assert_eq!(drag_range(8), Some(6..9));
+        // Gap 0 above first favorite, 1 between first and second, 3 below last
+        let y_fav0 = 8 + 38 + 34 * 4 + 13; // top padding + heading + Home, 2 pins and Favorites + the line
+        assert_eq!(drag_gap(y_fav0, 6..9), 0);
+        assert_eq!(drag_gap(y_fav0 + 17, 6..9), 1);
+        assert_eq!(drag_gap(y_fav0 + 34 * 3, 6..9), 3);
+        // Single favorite is not draggable
+        NAV.with_borrow_mut(|n| n.truncate(7));
+        assert_eq!(drag_range(6), None);
         NAV.with_borrow_mut(|n| n.clear());
         PIN_COUNT.set(0);
     }

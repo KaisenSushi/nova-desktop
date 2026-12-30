@@ -22,7 +22,12 @@ pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, 
 
 pub(crate) const NAV_DRIVE: i32 = 56; // a drive row also shows how full it is
 
+/// The glyph of a row that is only a thin line between two groups, where Explorer has one: below Home and above This PC.
+pub(crate) const DIVIDER: &str = "-";
+pub(crate) fn divider() -> NavItem { NavItem { title: String::new(), path: PathBuf::new(), glyph: DIVIDER, cap: None, sec: None } }
+
 pub(crate) fn nav_h(it: &NavItem) -> i32 {
+    if it.glyph == DIVIDER { return sc(13); }
     let spacing = compact::cur();
     sc(if it.path.as_os_str().is_empty() { spacing.nav_head } else if it.cap.is_some() { spacing.nav_drive } else { spacing.nav_row })
 }
@@ -82,7 +87,7 @@ pub(crate) unsafe fn nav_on_grip(h: HWND, x: i32) -> bool {
 
 /// The Home row: its menu offers "Show OneDrive in Quick access" while that row is hidden.
 pub const HOME_ROW: usize = 1;
-pub(crate) const FIRST_PIN: usize = HOME_ROW + 1; // after the Quick access heading and Home
+pub(crate) const FIRST_PIN: usize = HOME_ROW + 2; // after the Quick access heading, Home and the line below it
 /// The fixed OneDrive row's glyph; pinned rows never use it, so it tells that row apart from a pin of the same folder.
 pub(crate) const ONEDRIVE_GLYPH: &str = "\u{E753}";
 

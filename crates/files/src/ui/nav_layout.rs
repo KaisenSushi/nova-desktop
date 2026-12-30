@@ -116,7 +116,8 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
 /// the pane. They rejoin the scrolling list once it reaches them, so commands
 /// below the drives remain reachable. Very short panes scroll as one list.
 pub(crate) fn docked_drives(rows: &[NavItem], height: i32, scroll: i32) -> Option<(usize, i32)> {
-    let first = rows.iter().position(|it| this_pc(&it.path))?;
+    let pc = rows.iter().position(|it| this_pc(&it.path))?;
+    let first = if pc > 0 && rows[pc - 1].glyph == DIVIDER { pc - 1 } else { pc }; // the line above it stays with it
     let count = rows.len() - first;
     if count <= 1 { return None; }
     let top = height - sc(8) - rows[first..first + count].iter().map(nav_h).sum::<i32>();
@@ -155,13 +156,13 @@ pub(crate) fn nav_hit(y: i32) -> Option<usize> {
     NAV.with_borrow(|n| hit_row(n, y, cr.bottom, NAVSCROLL.get()))
 }
 
-/// Any row under y: a section heading too.
+/// Any row under y: a section heading too, but not a line between groups.
 pub(crate) fn nav_row_at(y: i32) -> Option<usize> {
     let mut cr = RECT::default();
     let hwnd = NAVWND.get() as HWND;
     if !hwnd.is_null() { unsafe { GetClientRect(hwnd, &mut cr); } }
     if y < 0 || y >= cr.bottom { return None; }
-    NAV.with_borrow(|n| pane_rows(n, cr.bottom, NAVSCROLL.get()).find_map(|(i, it, top)| (y >= top && y < top + nav_h(it)).then_some(i)))
+    NAV.with_borrow(|n| pane_rows(n, cr.bottom, NAVSCROLL.get()).find_map(|(i, it, top)| (y >= top && y < top + nav_h(it) && it.glyph != DIVIDER).then_some(i)))
 }
 
 #[cfg(test)]
@@ -199,5 +200,11 @@ mod tests {
             }
         }
         set_dpi(96);
+        // the line above This PC stays with it at the bottom, and is nothing to click
+        rows.insert(13, divider());
+        let (first, top) = docked_drives(&rows, 490, 0).unwrap();
+        assert_eq!(first, 13);
+        assert_eq!(hit_row(&rows, top + 5, 490, 0), None);
+        assert_eq!(hit_row(&rows, top + nav_h(&rows[13]), 490, 0), Some(14));
     }
 }
