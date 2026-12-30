@@ -211,6 +211,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Settings(Page::General)
         }
+        "start-sakura" => {
+            st.cfg.look.black.glass = "#28111c".into();
+            st.cfg.look.accent = "#ffa6c4".into();
+            st.pal = st.cfg.look.palette((true, None), st.accent);
+            What::Start
+        }
         "start-all" => {
             st.all_apps = true;
             What::Start

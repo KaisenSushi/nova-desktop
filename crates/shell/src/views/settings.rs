@@ -345,12 +345,24 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Style"), "", picks!(cfg.look.icons, look.icons; tr("Original") => Icons::Original, tr("Dark") => Icons::Dark, tr("Clear") => Icons::Clear, tr("Tinted") => Icons::Tinted));
             l.section(tr("Colours"));
             let tones: &[(&str, &str)] = if dark {
-                &[("", "Black"), ("#141416", "Graphite"), ("#101820", "Slate"), ("#0a1228", "Navy"), ("#0a1a12", "Forest"), ("#1c0a12", "Wine"), ("#160c22", "Plum")]
+                &[("", "Black"), ("#141416", "Graphite"), ("#101820", "Slate"), ("#0a1228", "Navy"), ("#0a1a12", "Forest"), ("#1c0a12", "Wine"), ("#28111c", "Sakura"), ("#160c22", "Plum"), ("#071c22", "Ocean"), ("#1e1410", "Mocha")]
             } else {
-                &[("", "White"), ("#f7f4ec", "Paper"), ("#eaf0f7", "Mist"), ("#e8f5ee", "Mint"), ("#fbecef", "Rose"), ("#f1ecfa", "Lilac"), ("#f1e8da", "Sand")]
+                &[("", "White"), ("#f7f4ec", "Paper"), ("#eaf0f7", "Mist"), ("#e8f5ee", "Mint"), ("#fbecef", "Rose"), ("#fde3ec", "Sakura"), ("#f1ecfa", "Lilac"), ("#e2f2f5", "Ocean"), ("#f1e8da", "Sand")]
             };
             let glass = if dark { &cfg.look.black.glass } else { &cfg.look.white.glass };
             let tones = tones.iter().map(|&(hex, name)| Dot { value: hex, name: tr(name), letter: "", colour: smooth_core::color::Color::parse(hex).unwrap_or(smooth_core::color::Main::new(dark).glass) }).collect::<Vec<_>>();
+            // A background and highlights that go together, at one press.
+            let sets: &[(&str, &str)] = if dark {
+                &[("|", "Plain"), ("#28111c|#ffa6c4", "Sakura"), ("#071c22|#5ad1e6", "Ocean"), ("#0a1a12|#7ee0a1", "Forest"), ("#1e1410|#ff9f6b", "Sunset"), ("#160c22|#c4a1ff", "Lavender")]
+            } else {
+                &[("|", "Plain"), ("#fde3ec|#d94f82", "Sakura"), ("#e2f2f5|#1f86a8", "Ocean"), ("#e8f5ee|#2f8f57", "Forest"), ("#fbeadd|#cf6a26", "Sunset"), ("#f1ecfa|#7f56cf", "Lavender")]
+            };
+            let sets = sets.iter().map(|&(v, name)| Dot { value: v, name: tr(name), letter: "", colour: smooth_core::color::Color::parse(v.split_once('|').map_or("", |x| x.1)).unwrap_or(l.ui.c.text) }).collect::<Vec<_>>();
+            dots(l, tr("Ready-made"), tr("Background and highlights together"), &sets, &format!("{glass}|{}", cfg.look.accent), move |c, v| {
+                let (glass, accent) = v.split_once('|').unwrap_or_default();
+                *c.look.paint_mut(Paint::Glass, dark) = glass.into();
+                c.look.accent = accent.into();
+            });
             dots(l, tr("Background"), "", &tones, glass, move |c, v| *c.look.paint_mut(Paint::Glass, dark) = v);
             accent(l);
             l.section(tr("Exact colours"));
