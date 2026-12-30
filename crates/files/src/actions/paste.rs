@@ -22,7 +22,7 @@ pub(crate) fn defer_job_close(h: HWND) -> bool {
     true
 }
 
-pub(crate) fn at_work() -> bool { jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty()) || shell_transfer::busy() }
+fn at_work() -> bool { jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty()) || shell_transfer::busy() }
 
 /// CLOSE_TIMER: closes the hidden window after two idle ticks in a row, as WM_JOB comes a moment after the job's end, and
 /// not under a message box about it.

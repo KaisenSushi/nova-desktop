@@ -108,7 +108,6 @@ mod desk;
 /// The desktop of Windows with our menu.
 mod ondesk;
 pub use ondesk::capture_windows_layout;
-pub use desktop::renew::renew_desktop;
 
 /// The file manager in a process of its own, until its last window closes.
 pub fn run() {
