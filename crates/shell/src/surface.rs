@@ -866,12 +866,9 @@ impl Surface {
             next.paint(cx, &self.glass, what, r, false)?;
             let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
             if !into.is_zero() {
-                let (ax, ay) = self.glass.anchor();
+                // Not scaled: that blurs its text. The glass around it grows by itself.
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, Duration::ZERO)?;
-                    // It opens up together with the glass.
-                    v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    zoom(v, Some(0.95), 1.0, into * 3)?;
                 }
             }
             let was = std::mem::replace(&mut self.page, next);

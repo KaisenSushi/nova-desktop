@@ -1,5 +1,5 @@
 //! High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling)
-//! and translucent 32-bit drag preview bitmaps for IDragSourceHelper.
+//! and translucent 32-bit drag pictures for other windows.
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, ptr, result::Result::Ok};
 use windows::Win32::UI::{Controls::IImageList, Shell::{SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE}};

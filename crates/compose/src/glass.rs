@@ -216,6 +216,22 @@ pub struct Shape {
     pub rect: Rect,
     pub radius: f32,
 }
+/// `part` of its size, around the point `anchor` of it, which stays where it is.
+fn nearly(full: Shape, (ax, ay): (f32, f32), part: f32) -> Shape {
+    let r = full.rect;
+    let (w, h) = (r.w * part, r.h * part);
+    Shape { rect: rect(r.x + (r.w - w) * ax, r.y + (r.h - h) * ay, w, h), ..full }
+}
+#[cfg(test)]
+#[test]
+fn it_grows_around_the_point_that_stays() {
+    let full = Shape { rect: rect(100.0, 50.0, 400.0, 200.0), radius: 28.0 };
+    for (ax, ay) in [(0.0, 0.0), (0.5, 1.0), (0.5, 0.0), (0.3, 1.0)] {
+        let (a, b) = (full.rect, nearly(full, (ax, ay), 0.93).rect);
+        assert!((a.x + a.w * ax - b.x - b.w * ax).abs() < 0.01 && (a.y + a.h * ay - b.y - b.h * ay).abs() < 0.01);
+        assert!(b.x >= a.x && b.y >= a.y && b.right() <= a.right() + 0.01 && b.bottom() <= a.bottom() + 0.01);
+    }
+}
 
 pub struct Glass {
     gfx: Rc<Gfx>,
@@ -450,10 +466,13 @@ impl Glass {
     fn smooth_panel(&self, radius: u32) -> Result<()> {
         let c = &self.gfx.compositor;
         let body = self.content.Parent()?;
-        let size = self.expr(h!("Vector2(Max(g.w, 1), Max(g.h, 1))"))?;
+        // On whole pixels, as the frost behind it is: anything between them blurs the text while the glass moves.
+        let size = self.expr(h!("Vector2(Max(Round(g.px-g.w*g.ax+g.w) - Round(g.px-g.w*g.ax), 1), Max(Round(g.py-g.h*g.ay+g.h) - Round(g.py-g.h*g.ay), 1))"))?;
+        let at = self.expr(h!("Vector2(Round(g.px-g.w*g.ax), Round(g.py-g.h*g.ay))"))?;
+        let place = self.expr(h!("Vector3(Round(g.px-g.w*g.ax), Round(g.py-g.h*g.ay), 0)"))?;
         let surface = c.CreateVisualSurface()?;
         surface.SetSourceVisual(&body)?;
-        surface.StartAnimation(h!("SourceOffset"), &self.expr(h!("Vector2(g.px-g.w*g.ax, g.py-g.h*g.ay)"))?)?;
+        surface.StartAnimation(h!("SourceOffset"), &at)?;
         surface.StartAnimation(h!("SourceSize"), &size)?;
         let result = c.CreateMaskBrush()?;
         result.SetSource(&c.CreateSurfaceBrushWithSurface(&surface)?)?;
@@ -464,7 +483,7 @@ impl Glass {
         source.SetBrush(&self.backdrop.Brush()?)?;
         let crop = c.CreateVisualSurface()?;
         crop.SetSourceVisual(&source)?;
-        crop.StartAnimation(h!("SourceOffset"), &self.expr(h!("Vector2(g.px-g.w*g.ax, g.py-g.h*g.ay)"))?)?;
+        crop.StartAnimation(h!("SourceOffset"), &at)?;
         crop.StartAnimation(h!("SourceSize"), &size)?;
         let edge = c.CreateMaskBrush()?;
         edge.SetSource(&c.CreateSurfaceBrushWithSurface(&crop)?)?;
@@ -472,12 +491,12 @@ impl Glass {
         let fill = c.CreateSpriteVisual()?;
         fill.SetBrush(&edge)?;
         fill.StartAnimation(h!("Size"), &size)?;
-        fill.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px-g.w*g.ax, g.py-g.h*g.ay, 0)"))?)?;
+        fill.StartAnimation(h!("Offset"), &place)?;
         body.Children()?.InsertAbove(&fill, &self.backdrop)?;
         let output = c.CreateSpriteVisual()?;
         output.SetBrush(&result)?;
         output.StartAnimation(h!("Size"), &size)?;
-        output.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px-g.w*g.ax, g.py-g.h*g.ay, 0)"))?)?;
+        output.StartAnimation(h!("Offset"), &place)?;
         let children = self.root.Children()?;
         children.InsertAbove(&output, &body)?;
         children.Remove(&body)?;
@@ -933,7 +952,10 @@ impl Glass {
             }
             self.tint.StartAnimation(h!("Opacity"), &a)?;
         }
-        zoom(&self.root, Some(0.93), 1.0, time + wait)
+        // Only the glass grows; what is on it is uncovered. Text is a picture, and scaled it is blurred.
+        let full = self.target();
+        self.move_to(nearly(full, self.anchor(), 0.93), None)?;
+        self.move_to(full, Some(Spring::new(4.5 / time.as_secs_f32(), 1.0)))
     }
     /// Fade all of it. A half transparent group is drawn on its own first, and in there live glass does
     /// not see what is behind it: it would have another colour until the fade is over. So its layers

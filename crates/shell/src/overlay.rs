@@ -738,7 +738,8 @@ impl Overlay {
                         s.glass.move_to(full, Some(smooth_motion::Spring::new(spring.omega, 1.0)))?;
                     }
                     if !s.page.out.thumbs.is_empty() {
-                        opened = Some(Coming { wait: Duration::ZERO, time, zoom: Some((from, 0.93, time)), ..Default::default() });
+                        // In their full size, like what is on the glass; the point is where they leave to.
+                        opened = Some(Coming { wait: Duration::ZERO, time, zoom: Some((from, 1.0, time)), ..Default::default() });
                     }
                     *slot = Some(s);
                 }
@@ -876,7 +877,7 @@ impl Overlay {
             let (out, into) = (motion.content_out(), motion.content_in());
             // From one app to the next the new ones are there at once, over those on their way out.
             let (wait, time) = if on.is_some_and(|s| matches!(s.what, What::Windows(_))) { (Duration::ZERO, into / 2) } else { (out / 2, into) };
-            let page = Coming { wait, time, zoom: Some((path.to, 0.95, into * 3)), out, glide: self.glide };
+            let page = Coming { wait, time, zoom: Some((path.to, 1.0, into * 3)), out, glide: self.glide };
             self.thumbs.show(&list, 9.0 * self.scale, Coming { glide: self.glide, ..opened.unwrap_or(page) }, &path);
         }
         // A window that has just come up, or is busy, may have its picture a moment later.

@@ -141,8 +141,9 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         desk::drag_start((p.x, p.y));
                         desk::drag_preview_begin(list);
                     }
-                    // Desktop drags draw their own snapped target preview; the OLE drag gets no separate floating image.
-                    let r = if is_desk { sh::drag(h, std::ptr::null_mut(), &paths) } else { sh::drag(h, list as _, &paths) };
+                    // Over the desktop Nova draws its own ghost; this picture is for the other windows.
+                    let picture = is_desk.then(|| (row_icon((*(lp as *const NMLISTVIEW)).iItem.max(0) as usize), desktop_icon_px()));
+                    let r = sh::drag(h, list as _, picture, &paths);
                     drag_log(&format!("drag finished: {r:?}"));
                     if desk() { desk::forget_if_cancelled(); }
                     // dropped on the desktop itself: the icons were moved (or went into a folder icon), no reload needed

@@ -3,14 +3,22 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::Reg
 use super::clip::ui;
 use winrust_common::t;
 
-/// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
-/// pass null and draw their own live, snapped target preview.
-pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
+/// Starts an OLE drag of `paths`. The drag image comes from `list`, or is `picture` (system icon index, size in pixels).
+/// Never without one: Windows would add its own, a white box.
+pub fn drag(h: *mut c_void, list: *mut c_void, picture: Option<(i32, i32)>, paths: &[PathBuf]) -> Result<()> {
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
     unsafe {
         let hwnd = HWND(h);
         let data = drag_data(hwnd, paths)?;
-        if !list.is_null() {
-            if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
+        if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
+            if let Some((icon, px)) = picture {
+                let bmp = HBITMAP(crate::desk_icons::icon_hbitmap(icon, px));
+                if !bmp.is_invalid() {
+                    let image = SHDRAGIMAGE { sizeDragImage: SIZE { cx: px, cy: px }, ptOffset: POINT { x: px / 2, y: px / 2 }, hbmpDragImage: bmp, crColorKey: COLORREF(u32::MAX) };
+                    // on success the helper owns the bitmap
+                    if helper.InitializeFromBitmap(&image, &data).is_err() { let _ = DeleteObject(bmp.into()); }
+                }
+            } else {
                 let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
             }
         }

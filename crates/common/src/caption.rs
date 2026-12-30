@@ -85,13 +85,13 @@ pub fn room(h: HWND) -> Option<(i32, i32)> {
 unsafe fn ours(h: HWND) -> bool {
     unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION }
 }
-/// The buttons in the client area, from the left.
+/// The buttons in the client area, from the left. They reach its top, over the line there, as in Windows 11.
 unsafe fn buttons(h: HWND, width: i32) -> [(u32, RECT); 3] {
     unsafe {
-        let (bottom, w, tall, right) = (height(h), px(h, BUTTON.0), px(h, BUTTON.1), width);
+        let (bottom, w, right) = (height(h), px(h, BUTTON.0), width);
         [HTMINBUTTON, HTMAXBUTTON, HTCLOSE].map(|hit| {
             let i = match hit { HTMINBUTTON => 3, HTMAXBUTTON => 2, _ => 1 };
-            (hit, RECT { left: right - i * w, top: bottom - tall, right: right - (i - 1) * w, bottom })
+            (hit, RECT { left: right - i * w, top: 0, right: right - (i - 1) * w, bottom })
         })
     }
 }

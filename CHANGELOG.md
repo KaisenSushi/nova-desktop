@@ -6,6 +6,9 @@
 - Sakura, Ocean, Forest, Sunset and Lavender: a background and highlights that go together at one press, and more backgrounds (Settings,
   Appearance, Colours).
 - A clearer sign for music.
+- Text stays sharp while a panel opens.
+- Dragging icons on the desktop shows only the icons, without a white box, and a group keeps its arrangement where it is dropped.
+- The close button of folder windows is red up to the edge.
 - A weak Wi-Fi signal no longer looks like a smaller sign: what is missing is there too, faintly.
 
 ## 0.2.0

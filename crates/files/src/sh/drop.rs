@@ -111,8 +111,12 @@ impl DropT {
             }
         };
     }
+    /// None while our own icons are dragged over the desktop's list: Nova's ghost is the picture there.
+    fn shown_helper(&self) -> Option<&IDropTargetHelper> {
+        self.helper.as_ref().filter(|_| !(crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize)))
+    }
     fn notify_drop(&self, o: &Ref<'_, IDataObject>, pt: &POINTL, eff: DROPEFFECT) {
-        if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
+        if let (Some(h), Ok(obj)) = (self.shown_helper(), o.ok()) {
             let p = POINT { x: pt.x, y: pt.y };
             unsafe { let _ = h.Drop(obj, &p, eff); }
         }
@@ -132,7 +136,7 @@ impl IDropTarget_Impl for DropT_Impl {
         self.right.set(k.contains(MK_RBUTTON));
         unsafe {
             self.offer(k, pt, e);
-            if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
+            if let (Some(h), Ok(obj)) = (self.shown_helper(), o.ok()) {
                 let p = POINT { x: pt.x, y: pt.y };
                 let _ = h.DragEnter(HWND(self.own as *mut c_void), obj, &p, *e);
             }
@@ -146,7 +150,7 @@ impl IDropTarget_Impl for DropT_Impl {
         unsafe {
             self.offer(k, pt, e);
             self.sync_drop_hint();
-            if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
+            if let Some(h) = self.shown_helper() { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
         }
         Ok(())
     }
@@ -157,7 +161,7 @@ impl IDropTarget_Impl for DropT_Impl {
             if self.own == list as isize { crate::desk::hide_preview_ghost(list); }
         }
         self.sync_drop_hint();
-        if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
+        if let Some(h) = self.shown_helper() { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
     fn Drop(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {

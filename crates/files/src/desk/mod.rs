@@ -249,9 +249,20 @@ impl Grid {
     }
 }
 
-/// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
-/// so the painted positions and the committed positions cannot diverge.
+/// Target cells of a drop, in selection order. The group keeps its arrangement if it fits at most 3 cells away from
+/// where it was dropped; otherwise each icon takes the free cell nearest to it.
 fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
+    let want: Vec<(i32, i32)> = cells.iter().map(|&(x, y)| grid.nearest((x + dx, y + dy))).collect();
+    if let Some(&(c0, r0)) = want.first().filter(|_| want.iter().collect::<HashSet<_>>().len() == want.len()) {
+        let shift = grid.cells.iter().map(|&(c, r)| (c - c0, r - r0)).filter(|&(c, r)| c * c + r * r <= 9)
+            .filter(|&(dc, dr)| want.iter().all(|&(c, r)| { let t = (c + dc, r + dr); !taken.contains(&t) && grid.cells.contains(&t) }))
+            .min_by_key(|&(c, r)| c * c + r * r);
+        if let Some((dc, dr)) = shift {
+            let group: Vec<_> = want.iter().map(|&(c, r)| (c + dc, r + dr)).collect();
+            taken.extend(group.iter().copied());
+            return group;
+        }
+    }
     cells.iter().map(|&(x, y)| {
         let c = grid.cell((x + dx, y + dy)).filter(|c| !taken.contains(c))
             .unwrap_or_else(|| grid.free(taken, Some(grid.nearest((x + dx, y + dy)))));
@@ -367,6 +378,20 @@ use wallpaper::wallpaper_region;
 mod tests {
     use super::Grid;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_dragged_pair_stays_side_by_side_when_its_cells_are_taken() {
+        let g = Grid::new(100, 90, &[(0, 0, 500, 360)]); // 5 columns, 4 rows
+        let full: HashSet<_> = (0..4).map(|r| (0, r)).collect();
+        let pair = [(300, 0), (400, 0)];
+        // dropped on, or just below, the last row of the full first column
+        for dy in [300, 320] {
+            assert_eq!(super::placed_targets(&g, &pair, -300, dy, &mut full.clone()), [(1, 3), (2, 3)]);
+        }
+        // only single cells are free: no room for the pair, each takes the nearest one
+        let mut taken: HashSet<_> = g.cells.iter().copied().filter(|c| ![(1, 1), (3, 2)].contains(c)).collect();
+        assert_eq!(super::placed_targets(&g, &pair, -300, 300, &mut taken), [(1, 1), (3, 2)]);
+    }
 
     #[test]
     fn wallpaper_input_leaves_widgets_and_other_displays_alone() {
