@@ -206,6 +206,13 @@ pub fn net_glyph(st: &State) -> char {
         g::ETHERNET
     }
 }
+/// What is missing to a strong signal is there too, faintly: or a weak one would look like a smaller sign.
+pub fn net_sign(ui: &mut Ui, r: Rect, col: Color) {
+    if ui.st.net.wireless && !ui.st.net.name.is_empty() {
+        ui.p.icon(g::WIFI[4], r, 16.0, col.alpha(0.28));
+    }
+    ui.p.icon(net_glyph(ui.st), r, 16.0, col);
+}
 pub fn volume_glyph(st: &State) -> char {
     let s = &st.sound;
     match (s.volume * 100.0) as u32 {
@@ -318,7 +325,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.icon(g::CAMERA, 15.0, c.good);
                     f.gap(7.0);
                 }
-                f.icon(net_glyph(st), 16.0, if st.net.online { c.text } else { c.dim });
+                let col = if st.net.online { c.text } else { c.dim };
+                f.add(18.0, |ui, r| net_sign(ui, r, col));
                 f.gap(8.0);
                 f.icon(volume_glyph(st), 16.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {

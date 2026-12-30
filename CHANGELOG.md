@@ -1,3 +1,7 @@
+## 0.3.0
+
+- A weak Wi-Fi signal no longer looks like a smaller sign: what is missing is there too, faintly.
+
 ## 0.2.0
 
 - Gaming mode, on by default: in a full-screen game the bar hides, background checks wait and memory is given back, until the game is over.
