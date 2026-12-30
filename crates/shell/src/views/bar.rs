@@ -302,9 +302,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
+            let mic = st.sound.mic.filter(|_| st.cfg.bar.mic);
+            if let Some(off) = mic {
+                chunk(f, if off { tr("Microphone is off") } else { tr("Microphone is on") }, String::new(), Act::Mic, &mut |f| {
+                    f.icon(if off { g::MIC_OFF } else { g::MIC }, 16.0, if off { c.bad } else if st.in_use.microphone.is_empty() { c.text } else { c.warn });
+                });
+            }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
+                if !st.in_use.microphone.is_empty() && mic.is_none() {
                     f.icon(g::MIC, 15.0, c.warn);
                     f.gap(7.0);
                 }
@@ -452,26 +458,27 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     };
     let show_start = st.permanent.active || st.cfg.general.win_key;
     if show_start && st.cfg.bar.start_on_left { start(f); }
-    let tasks = st.tasks_on(ctx.monitor);
+    let tasks = st.buttons_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| {
-            let name = st.app_name(&t.id);
+            let name = button_name(st, &t.id, ctx.monitor);
+            if st.merging.as_ref() == Some(&t.id) {
+                let q = r.center(40.0, 40.0);
+                ui.p.fill(q, 12.0, c.track);
+                ui.p.stroke(q, 12.0, 1.5, c.accent);
+            }
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
-            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::None);
+            (s.act, s.alt) = button_acts(&t.id);
             s.glow = None;
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let own = st.cfg.bar.icons.get(&t.id);
-            let draw = match own.is_none().then(|| st.sign(&t.id)).flatten() {
-                Some(g) => Drawn::Sign(g),
-                None => ui.st.icon(own.unwrap_or(&t.id)).map_or(Drawn::Letter(name), |b| Drawn::Icon(b, 1.0)),
-            };
+            let draw = face(st, &t.id);
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
                 let w = if on { 20.0 } else { 9.0 };
@@ -496,6 +503,34 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     }
     if show_start && !st.cfg.bar.start_on_left { start(f); }
     f.gap(5.0);
+}
+
+/// The picture of an app, or those of a group.
+pub fn face(st: &State, id: &str) -> Drawn {
+    if let Some(g) = st.cfg.bar.groups.get(id) {
+        return Drawn::Group(g.iter().take(4).map(|a| face(st, a)).collect());
+    }
+    let own = st.cfg.bar.icons.get(id);
+    match own.is_none().then(|| st.sign(id)).flatten() {
+        Some(g) => Drawn::Sign(g),
+        None => st.icon(own.map_or(id, |s| s.as_str())).map_or_else(|| Drawn::Letter(st.app_name(id)), |b| Drawn::Icon(b, 1.0)),
+    }
+}
+pub fn button_name(st: &State, id: &str, monitor: isize) -> String {
+    if !smooth_core::config::Bar::is_group(id) {
+        return st.app_name(id);
+    }
+    let all: Vec<String> = st.members(id, monitor).iter().map(|t| st.app_name(&t.id)).collect();
+    let more = all.len().saturating_sub(3);
+    all.iter().take(3).map(|s| s.as_str()).collect::<Vec<_>>().join(", ") + &if more > 0 { format!(" +{more}") } else { String::new() }
+}
+/// What a click and a right click on a button do.
+pub fn button_acts(id: &str) -> (Act, Act) {
+    if smooth_core::config::Bar::is_group(id) {
+        (Act::Toggle(What::Group(id.into())), Act::Open(What::Menu(Menu::Group(id.into()))))
+    } else {
+        (Act::App(id.into()), Act::Open(What::Menu(Menu::App(id.into()))))
+    }
 }
 
 /// What an agent is up to.

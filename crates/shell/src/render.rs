@@ -161,12 +161,16 @@ fn tray(st: &mut State, pins: usize) {
 }
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
+    if name.contains("group") {
+        let some: Vec<String> = st.tasks.iter().skip(1).take(3).map(|t| t.id.clone()).collect();
+        st.cfg.bar.groups.insert("group:1".into(), some);
+    }
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         // As it comes, or with everything there is on it.
-        "bar" | "bar-joined" => {
-            st.cfg.bar = smooth_core::config::Bar { tray_pins: std::mem::take(&mut st.cfg.bar.tray_pins), ..Default::default() };
+        "bar" | "bar-joined" | "bar-group" => {
+            st.cfg.bar = smooth_core::config::Bar { tray_pins: std::mem::take(&mut st.cfg.bar.tray_pins), groups: std::mem::take(&mut st.cfg.bar.groups), ..Default::default() };
             tray(st, 1);
             return Some(vec![]);
         }
@@ -232,6 +236,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "switcher" => What::Switcher,
         "power-screen" => What::Power,
         "windows" => What::Windows("Notes".into()),
+        "group" => What::Group("group:1".into()),
+        "menu-group" => What::Menu(Menu::Group("group:1".into())),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
@@ -675,6 +681,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
     st.sound = os::audio::Sound {
+        mic: Some(false),
         volume: 0.62,
         muted: false,
         device: "a".into(),
@@ -773,7 +780,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

@@ -55,6 +55,13 @@ impl App {
         // What the bar takes only for as long as it runs may have been undone with the rest.
         self.take_over();
     }
+    /// A group may be gone, and its panel with it.
+    fn no_group(&mut self) {
+        self.dirty |= topic::APPS;
+        if matches!(self.panel(), Some(What::Group(id)) if !self.st.cfg.bar.groups.contains_key(id)) {
+            self.close(true);
+        }
+    }
     pub fn show_desktop(&mut self) {
         self.close(false);
         if self.st.permanent.active {
@@ -105,6 +112,36 @@ impl App {
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
+            Act::GroupApps(with, id) => {
+                // An app that is in a group stays there when it is closed.
+                let mut pins = self.st.pins().to_vec();
+                for a in [&with, &id] {
+                    if !smooth_core::config::Bar::is_group(a) && !pins.contains(a) {
+                        pins.push(a.clone());
+                    }
+                }
+                self.set(|c| {
+                    c.bar.pins = Some(pins);
+                    c.bar.join(&with, &id);
+                });
+                self.windows();
+                self.dirty |= topic::APPS;
+            }
+            Act::LeaveGroup(id) => {
+                self.set(|c| c.bar.leave(&id));
+                self.no_group();
+            }
+            Act::Ungroup(id) => {
+                self.set(|c| drop(c.bar.groups.remove(&id)));
+                self.no_group();
+            }
+            Act::Mic => {
+                if let Some(off) = &mut self.st.sound.mic {
+                    *off = !*off;
+                    let _ = self.to.audio.send(audio::Cmd::MicOff(*off));
+                    self.dirty |= topic::SOUND;
+                }
+            }
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
@@ -115,7 +152,11 @@ impl App {
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();
                 v.retain(|p| *p != id);
-                self.set(|c| c.bar.pins = Some(v));
+                self.set(|c| {
+                    c.bar.pins = Some(v);
+                    c.bar.leave(&id);
+                });
+                self.no_group();
             }
             Act::RemoveFolder(name) => {
                 self.st.folder_view = None;

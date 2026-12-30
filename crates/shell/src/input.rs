@@ -12,7 +12,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::drop_index;
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -676,22 +676,42 @@ impl App {
             s.page.held = Some(id.clone());
             s.page.carry(&id, x - s.rect.x, scale)
         });
+        let centres: Vec<(String, f32)> = self.screens[n].surface(Slot::Bar(Island::Apps)).map(|s| s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect()).unwrap_or_default();
+        // Held on another one for a moment, the two become a group. Until then, and beside it, they change places.
+        let near = |part: f32, c: &(String, f32)| c.0 != id && (c.1 - x).abs() < crate::views::bar::SLOT * part;
+        if let Some(t) = &self.st.merging {
+            if centres.iter().any(|c| c.0 == *t && near(0.5, c)) {
+                return;
+            }
+            self.st.merging = None;
+            self.dirty |= topic::APPS;
+        }
+        let over = centres.iter().find(|c| near(0.3, c)).map(|c| c.0.clone()).filter(|_| !Bar::is_group(&id));
+        if over != self.resting {
+            match over {
+                Some(_) => self.later(Tick::Merge, 350),
+                None => self.cancel(Tick::Merge),
+            }
+            self.resting = over;
+        }
         // The others make room.
-        let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
-        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
         if to != from {
-            let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
-            if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
-                move_item(&mut self.st.order, a, b);
-                self.windows();
-            }
+            smooth_core::tasks::move_button(&mut self.st.order, &self.st.cfg.bar.groups, &id, &centres[to].0);
+            self.windows();
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize, id: &str) {
+        self.resting = None;
+        self.cancel(Tick::Merge);
+        let with = self.st.merging.take();
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
+        if let Some(with) = with {
+            let at = self.keyboard();
+            return self.act(Act::GroupApps(with, id.into()), at);
+        }
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
@@ -1237,8 +1257,8 @@ impl App {
             Key::App(n, new) => {
                 // Counted along the bar of the main screen, whatever the others show.
                 let at = At { monitor: self.st.main, ..self.keyboard() };
-                if let Some(id) = self.st.tasks_on(at.monitor).get(n).map(|t| t.id.clone()) {
-                    self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
+                if let Some(id) = self.st.buttons_on(at.monitor).get(n).map(|t| t.id.clone()) {
+                    self.act(if new && !Bar::is_group(&id) { Act::NewWindow(id) } else { crate::views::bar::button_acts(&id).0 }, at);
                 }
             }
             Key::VolumeUp => self.volume(2),

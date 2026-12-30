@@ -54,7 +54,7 @@ fn narrow(s: Shape, part: f32) -> Shape {
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Code | What::Shot => Some(Island::Pill),
-        What::Start | What::Clips => Some(Island::Apps),
+        What::Start | What::Clips | What::Group(_) => Some(Island::Apps),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -654,6 +654,7 @@ impl Overlay {
                     r
                 }
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
+                What::Start if st.cfg.bar.start_in_middle => layout::raised(st, cx.ctx, p.from, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
@@ -698,6 +699,8 @@ impl Overlay {
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         w if in_the_middle(w) => (r.cx(), r.cy()),
+                        // In the middle of the screen it still comes from the bar, where its button is.
+                        What::Start if st.cfg.bar.start_in_middle => (p.from.cx(), if bottom { cx.ctx.h } else { 0.0 }),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if matches!(p.what, What::Switcher | What::Find) { motion.popover().mul_f32(0.6) } else { motion.popover() };

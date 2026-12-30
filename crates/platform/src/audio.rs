@@ -34,6 +34,8 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
+    /// Is the microphone switched off? `None`: there is none.
+    pub mic: Option<bool>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -42,6 +44,8 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    /// All microphones off or on, for every program.
+    MicOff(bool),
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -143,6 +147,16 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
     }
 }
 
+/// The volume of every microphone, that in use first.
+fn microphones(e: &IMMDeviceEnumerator) -> Vec<IAudioEndpointVolume> {
+    unsafe {
+        let usual = e.GetDefaultAudioEndpoint(eCapture, eCommunications).ok();
+        let all = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE).ok();
+        let all = all.iter().flat_map(|c| (0..c.GetCount().unwrap_or(0)).filter_map(|i| c.Item(i).ok()));
+        usual.into_iter().chain(all).filter_map(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()).collect()
+    }
+}
+
 type Control = (IAudioSessionControl2, ISimpleAudioVolume, String);
 fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
     unsafe {
@@ -235,6 +249,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
+        // Held on to, because we hear of its changes only for as long.
+        let mut mics: Vec<IAudioEndpointVolume> = vec![];
         let mut watch = false;
         let mut next = Cmd::Refresh;
         // Taken from the queue, but not yet its turn.
@@ -283,6 +299,18 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     _ => {}
                 }
             }
+            for m in mics.drain(..) {
+                let _ = m.UnregisterControlChangeNotify(&on_volume);
+            }
+            mics = microphones(&e);
+            if let Cmd::MicOff(off) = &next {
+                for m in &mics {
+                    let _ = m.SetMute(*off, std::ptr::null());
+                }
+            }
+            if let Some(m) = mics.first() {
+                let _ = m.RegisterControlChangeNotify(&on_volume);
+            }
             match &next {
                 Cmd::Device(id) => {
                     if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
@@ -295,7 +323,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), mic: mics.first().map(|m| m.GetMute().is_ok_and(|m| m.as_bool())), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

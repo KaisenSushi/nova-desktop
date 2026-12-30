@@ -48,6 +48,7 @@ pub mod g {
     pub const COPY: char = '\u{E8C8}';
     pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
+    pub const MIC_OFF: char = '\u{EC54}';
     pub const MIC: char = '\u{E720}';
     pub const SUN: char = '\u{E706}';
     pub const NIGHT: char = '\u{F08C}';
@@ -146,6 +147,8 @@ pub enum Drawn {
     Dot(Color),
     /// Nova's own icon for a part of Windows.
     Sign(char),
+    /// Up to four of a group, on one plate.
+    Group(Vec<Drawn>),
     /// The mark of Start.
     Mark(smooth_core::config::Mark),
 }
@@ -157,6 +160,7 @@ impl PartialEq for Drawn {
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Sign(a), Drawn::Sign(b)) => a == b,
             (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
+            (Drawn::Group(a), Drawn::Group(b)) => a == b,
             _ => false,
         }
     }
@@ -440,6 +444,16 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Sign(g) => {
             app_sign(p, c, *g, r);
+        }
+        Drawn::Group(v) => {
+            p.fill(r, r.h * 0.26, c.track);
+            let side = r.w * 0.36;
+            let (gap, edge) = (r.w * 0.06, (r.w - side * 2.0 - r.w * 0.06) / 2.0);
+            // Two of them stand in the middle.
+            let down = if v.len() > 2 { 0.0 } else { (side + gap) / 2.0 };
+            for (n, d) in v.iter().take(4).enumerate() {
+                draw_sprite(p, c, d, rect(r.x + edge + (n % 2) as f32 * (side + gap), r.y + edge + down + (n / 2) as f32 * (side + gap), side, side));
+            }
         }
         Drawn::Mark(smooth_core::config::Mark::Nova) => logo(p, r, c.text),
         Drawn::Mark(smooth_core::config::Mark::Windows) => {

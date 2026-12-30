@@ -41,7 +41,7 @@ fn between(a: Island, b: Island) -> f32 {
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, joined: bool) -> Vec<(Island, Rect)> {
     let mut items = st.cfg.bar.blocks().map(|v| v.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).filter(|i| i.kind == Island::Apps || i.w > 0.0).collect::<Vec<_>>());
     // The apps take what the others leave.
-    let n = st.tasks_on(ctx.monitor).len();
+    let n = st.buttons_on(ctx.monitor).len();
     loop {
         let inside: f32 = items.iter().map(|v| v.iter().map(|i| i.w).sum::<f32>() + v.windows(2).map(|p| between(p[0].kind, p[1].kind)).sum::<f32>()).sum();
         let gaps = items.iter().filter(|v| !v.is_empty()).count().saturating_sub(1) as f32 * GAP;
@@ -143,6 +143,11 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
 
+/// In the middle of the screen, but never over the bar.
+pub fn raised(st: &State, ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    let (m, low) = (middle(ctx, s), popover(st, ctx, from, s));
+    rect(m.x, if st.cfg.bar.edge == Edge::Bottom { m.y.min(low.y) } else { m.y.max(low.y) }, low.w, low.h)
+}
 /// The quick search: its line stays where it is while the list under it grows.
 pub fn upper(ctx: Ctx, s: (f32, f32)) -> Rect {
     let y = (ctx.h * 0.2).min(ctx.h - s.1 - MARGIN).max(MARGIN);

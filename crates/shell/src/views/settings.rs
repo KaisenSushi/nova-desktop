@@ -362,6 +362,9 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("Start button"), "", picks!(cfg.bar.mark, bar.mark; tr("Windows logo") => Mark::Windows, tr("Nova logo") => Mark::Nova));
                 l.button(tr("Picture for the start button"), "", tr("Choose a picture"), Act::ChooseIcon(start));
             }
+            if st.sound.mic.is_some() {
+                l.toggle(tr("Microphone button"), tr("Switches the microphone off and on for all apps"), cfg.bar.mic, |c| c.bar.mic ^= true);
+            }
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -469,6 +472,8 @@ fn rows(l: &mut List, p: Page) {
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Search => {
+            l.section(tr("Start"));
+            l.pick(tr("Start opens"), "", picks!(cfg.bar.start_in_middle, bar.start_in_middle; tr("Above the bar") => false, tr("In the centre") => true));
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),

@@ -47,6 +47,9 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Eight pages of settings instead of ten, in groups, without what was there twice or hardly ever used.
 - Icons as large as those of Windows.
 - App icons as they are, or as one set: the sign of each app on a tile of the same shape, dark, of clear glass, or in the highlight colour.
+- Hold an app on the bar on another one: both share one button, and a click shows them above the bar.
+- A button next to the clock switches the microphone off and on for all apps.
+- Start can open in the centre of the screen (Settings, Start and search).
 - The old windows of Windows, such as the Device Manager, the Registry Editor, Sound and the Control Panel, can be black or of dark frosted
   glass (Settings, Appearance). Not next to a game with an anti-cheat.
 - A right-click on the power button in Start and in the quick settings opens its menu too.

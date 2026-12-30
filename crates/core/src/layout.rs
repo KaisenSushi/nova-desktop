@@ -76,13 +76,6 @@ pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     i
 }
 
-pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
-    if from != to && from < v.len() && to < v.len() {
-        let x = v.remove(from);
-        v.insert(to, x);
-    }
-}
-
 /// Where a window of that size goes when it is dropped at a point: around it, but never over the
 /// edges of `work`, and no larger than that.
 pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
@@ -176,9 +169,6 @@ mod tests {
         assert_eq!(drop_index(&c, 1, 101.0), 2);
         assert_eq!(drop_index(&c, 1, 500.0), 3);
         assert_eq!(drop_index(&c, 3, 19.0), 0);
-        let mut v = vec![1, 2, 3, 4];
-        move_item(&mut v, 0, 2);
-        assert_eq!(v, [2, 3, 1, 4]);
     }
     #[test]
     fn input_bounds_tightly_wraps_active_regions() {

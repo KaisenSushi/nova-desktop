@@ -71,6 +71,8 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    /// A dragged app has rested on another one.
+    Merge,
     Switcher,
     /// A plus or a minus is being held down.
     Repeat,
@@ -202,6 +204,8 @@ pub struct App {
     pub turned: i32,
     pub repeat: Option<(i64, u32)>,
     pub grab: crate::input::Grab,
+    /// The button a dragged app is held over.
+    pub resting: Option<String>,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
@@ -352,6 +356,7 @@ impl App {
             repeat: None,
             grab: crate::input::Grab::None,
             focus_tray: false,
+            resting: None,
             focus: None,
             focus_name: String::new(),
             soft: false,
@@ -741,6 +746,10 @@ impl App {
                 }
             }
             Tick::Hop => self.hop(),
+            Tick::Merge => {
+                self.st.merging = self.resting.clone();
+                self.dirty |= topic::APPS;
+            }
             Tick::Switcher => self.open_switcher(),
             Tick::Repeat => self.repeat(),
             Tick::Apps => {
@@ -1016,6 +1025,7 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
+        let id = &self.st.cfg.bar.group_of(id).unwrap_or(id).to_string();
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }

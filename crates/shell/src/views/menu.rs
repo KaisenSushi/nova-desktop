@@ -55,6 +55,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
+            if st.cfg.bar.group_of(id).is_some() {
+                v.push(i(g::APPS, tr("Take out of the group"), Act::LeaveGroup(id.clone())));
+            }
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
@@ -64,6 +67,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
                 }
             }
+            v
+        }
+        Menu::Group(id) => {
+            let mut v: Vec<_> = st.members(id, monitor).iter().map(|t| i(g::WINDOW, &st.app_name(&t.id), Act::App(t.id.clone()))).collect();
+            v.push(None);
+            v.push(i(g::APPS, tr("Ungroup"), Act::Ungroup(id.clone())));
             v
         }
         Menu::StartFolder(name) => vec![

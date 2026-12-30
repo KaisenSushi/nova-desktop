@@ -332,6 +332,12 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_on_left: bool,
+    /// Start opens in the middle of the screen instead of above the bar.
+    pub start_in_middle: bool,
+    /// Apps that share one button, each group under a name that begins with `GROUP`.
+    pub groups: BTreeMap<String, Vec<String>>,
+    /// The microphone has a button next to the clock, where there is one.
+    pub mic: bool,
     pub start_folders: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
@@ -340,6 +346,45 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub const GROUP: &str = "group:";
+    /// Is this the name of a group, and not of an app?
+    pub fn is_group(id: &str) -> bool {
+        id.starts_with(Self::GROUP)
+    }
+    /// The group an app is in.
+    pub fn group_of(&self, app: &str) -> Option<&str> {
+        self.groups.iter().find(|g| g.1.iter().any(|a| a == app)).map(|g| g.0.as_str())
+    }
+    /// Put `app` together with another app, or into a group.
+    pub fn join(&mut self, with: &str, app: &str) {
+        if with == app || Self::is_group(app) {
+            return;
+        }
+        let home = if Self::is_group(with) { Some(with.to_string()) } else { self.group_of(with).map(str::to_string) };
+        if home.is_some() && self.group_of(app) == home.as_deref() {
+            return;
+        }
+        for g in self.groups.values_mut() {
+            g.retain(|a| a != app);
+        }
+        let home = home.filter(|h| self.groups.contains_key(h));
+        match home {
+            Some(h) => self.groups.entry(h).or_default().push(app.into()),
+            None if Self::is_group(with) => {}
+            None => {
+                let free = (1..).map(|n| format!("{}{n}", Self::GROUP)).find(|k| !self.groups.contains_key(k)).unwrap_or_default();
+                self.groups.insert(free, vec![with.into(), app.into()]);
+            }
+        }
+        self.groups.retain(|_, g| g.len() > 1);
+    }
+    /// Take an app out of its group. One alone is no group.
+    pub fn leave(&mut self, app: &str) {
+        for g in self.groups.values_mut() {
+            g.retain(|a| a != app);
+        }
+        self.groups.retain(|_, g| g.len() > 1);
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -552,6 +597,9 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_on_left: true,
+            start_in_middle: false,
+            groups: BTreeMap::new(),
+            mic: true,
             start_folders: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
@@ -647,6 +695,12 @@ impl Config {
             self.bar.show(must);
         }
         self.bar.corners = self.bar.corners.min(Bar::CORNERS_MAX);
+        // An app is in one group only.
+        let mut met = vec![];
+        for g in self.bar.groups.values_mut() {
+            g.retain(|a| !met.contains(a) && { met.push(a.clone()); true });
+        }
+        self.bar.groups.retain(|k, g| Bar::is_group(k) && g.len() > 1);
         self.bar.panel_corners = self.bar.panel_corners.min(Bar::PANEL_CORNERS_MAX);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { Look::TINT };
         self.bar.work_area_gap = self.bar.work_area_gap.min(Bar::GAP_MAX);
@@ -685,6 +739,32 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn apps_join_and_leave_a_group() {
+        let mut b = Bar::default();
+        b.join("a", "b");
+        assert_eq!(b.groups["group:1"], ["a", "b"]);
+        b.join("group:1", "c");
+        b.join("b", "d");
+        assert_eq!(b.groups["group:1"], ["a", "b", "c", "d"]);
+        // From one group to another, and what is left of the first is none any more.
+        b.join("x", "y");
+        b.join("group:1", "y");
+        assert_eq!((b.groups.len(), b.group_of("y"), b.group_of("x")), (1, Some("group:1"), None));
+        for (with, app) in [("a", "a"), ("a", "b"), ("group:9", "z"), ("a", "group:1")] {
+            let was = b.clone();
+            b.join(with, app);
+            assert_eq!(b, was, "{with} {app}");
+        }
+        for a in ["b", "c", "d"] {
+            b.leave(a);
+        }
+        assert_eq!(b.groups["group:1"], ["a", "y"]);
+        b.leave("a");
+        assert!(b.groups.is_empty());
+        let c = Config::parse("[bar.groups]\n\"group:1\" = [\"a\", \"b\"]\n\"group:2\" = [\"b\", \"c\"]\nmine = [\"d\", \"e\"]");
+        assert_eq!(c.bar.groups.keys().collect::<Vec<_>>(), ["group:1"]);
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

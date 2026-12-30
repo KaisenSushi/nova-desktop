@@ -32,6 +32,34 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
     order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
 }
 
+/// The buttons on the bar: apps of a group are one, where the first of them is, with the windows of all.
+pub fn buttons(tasks: &[Task], groups: &std::collections::BTreeMap<String, Vec<String>>) -> Vec<Task> {
+    let group = |id: &str| groups.iter().find(|g| g.1.iter().any(|a| a == id)).map(|g| g.0).filter(|k| tasks.iter().filter(|t| groups[*k].contains(&t.id)).count() > 1);
+    let mut out: Vec<Task> = vec![];
+    for t in tasks {
+        let Some(k) = group(&t.id) else {
+            out.push(t.clone());
+            continue;
+        };
+        match out.iter_mut().find(|b| b.id == *k) {
+            Some(b) => b.windows.extend(&t.windows),
+            None => out.push(Task { id: k.clone(), windows: t.windows.clone(), pinned: true }),
+        }
+    }
+    out
+}
+/// Put one button in the place of another. `order` is that of the apps, and those of a group move together.
+pub fn move_button(order: &mut Vec<String>, groups: &std::collections::BTreeMap<String, Vec<String>>, from: &str, to: &str) {
+    let of = |id: &str, a: &String| a == id || groups.get(id).is_some_and(|g| g.contains(a));
+    let place = |order: &[String], id: &str| order.iter().position(|a| of(id, a));
+    let (Some(a), Some(b)) = (place(order, from), place(order, to)) else { return };
+    let (moved, mut rest): (Vec<String>, Vec<String>) = order.drain(..).partition(|x| of(from, x));
+    let at = if a < b { rest.iter().rposition(|x| of(to, x)).map(|i| i + 1) } else { place(&rest, to) };
+    let at = at.unwrap_or(rest.len());
+    rest.splice(at..at, moved);
+    *order = rest;
+}
+
 /// Apps that had no window and have one now.
 pub fn opened<'a>(before: &'a [Task], now: &'a [Task]) -> impl Iterator<Item = &'a Task> {
     now.iter().filter(|t| !t.windows.is_empty() && !before.iter().any(|b| b.id == t.id && !b.windows.is_empty()))
@@ -175,6 +203,24 @@ pub fn match_name<'a>(exe: &str, names: impl Iterator<Item = &'a str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_group_is_one_button_and_moves_as_one() {
+        let t = |id: &str, w: &[isize]| Task { id: id.into(), windows: w.to_vec(), pinned: true };
+        let groups = [("group:1".to_string(), s(&["b", "d"])), ("group:2".to_string(), s(&["e", "gone"]))].into();
+        let all = [t("a", &[1]), t("b", &[2]), t("c", &[]), t("d", &[3, 4]), t("e", &[5])];
+        let b = buttons(&all, &groups);
+        assert_eq!(b.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a", "group:1", "c", "e"], "one of two is there: no group");
+        assert_eq!(b[1].windows, [2, 3, 4]);
+        let mut o = s(&["a", "b", "c", "d", "e"]);
+        move_button(&mut o, &groups, "group:1", "e");
+        assert_eq!(o, ["a", "c", "e", "b", "d"]);
+        move_button(&mut o, &groups, "a", "group:1");
+        assert_eq!(o, ["c", "e", "b", "d", "a"]);
+        move_button(&mut o, &groups, "a", "group:1");
+        assert_eq!(o, ["c", "e", "a", "b", "d"]);
+        move_button(&mut o, &groups, "nobody", "a");
+        assert_eq!(o.len(), 5);
+    }
     #[test]
     fn a_window_without_a_shortcut_belongs_to_the_app_of_its_name() {
         let find = |exe: &str, names: &[&str]| match_name(exe, names.iter().copied());

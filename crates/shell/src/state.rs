@@ -36,6 +36,8 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
+    /// The apps that share a button.
+    Group(String),
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.
@@ -60,6 +62,7 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    Group(String),
     StartApp(String),
     StartFolder(String),
     /// Asks first: many uninstallers do not.
@@ -167,6 +170,12 @@ pub enum Act {
     Forget,
     Admin(String),
     NewWindow(String),
+    /// One app to another, or into a group.
+    GroupApps(String, String),
+    LeaveGroup(String),
+    Ungroup(String),
+    /// Switch the microphone off or on.
+    Mic,
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
@@ -447,6 +456,8 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    /// The button on which a dragged app would join a group now.
+    pub merging: Option<String>,
     pub folder_edit: Option<String>,
     pub folder_view: Option<String>,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -586,6 +597,7 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            merging: None,
             folder_edit: None,
             folder_view: None,
             drafts: Default::default(),
@@ -687,6 +699,15 @@ impl State {
             return self.tasks.clone();
         }
         smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+    }
+    /// The buttons on the bar of that screen: the apps of a group are one.
+    pub fn buttons_on(&self, monitor: isize) -> Vec<Task> {
+        smooth_core::tasks::buttons(&self.tasks_on(monitor), &self.cfg.bar.groups)
+    }
+    /// What is in a group, in the order of the bar.
+    pub fn members(&self, group: &str, monitor: isize) -> Vec<Task> {
+        let Some(g) = self.cfg.bar.groups.get(group) else { return vec![] };
+        self.tasks_on(monitor).into_iter().filter(|t| g.contains(&t.id)).collect()
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
