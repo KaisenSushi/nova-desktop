@@ -251,6 +251,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.toggle(tr("Power screen"), tr("Power opens over the whole screen instead of a menu"), cfg.general.power_screen, |c| c.general.power_screen ^= true);
+            l.toggle(tr("Gaming mode"), tr("Comes on by itself in full-screen games: the bar hides and background checks wait"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("With Windows"));
             if !p.fixed() {

@@ -6,7 +6,7 @@ use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -804,8 +804,18 @@ pub enum Change {
     Bubble(isize),
 }
 
-/// Report `Change::Moved` as well.
-pub static FOLLOW: AtomicBool = AtomicBool::new(false);
+static FOLLOW: AtomicBool = AtomicBool::new(false);
+/// The thread of `watch`.
+static WATCHER: AtomicU32 = AtomicU32::new(0);
+/// Report `Change::Moved` and `Change::Filled` as well, from now on.
+pub fn follow(on: bool) {
+    let watcher = WATCHER.load(SeqCst);
+    if FOLLOW.swap(on, SeqCst) != on && watcher != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(watcher, WM_APP, WPARAM(0), LPARAM(0));
+        }
+    }
+}
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
 const MOVES: Duration = Duration::from_millis(50);
 
@@ -883,7 +893,7 @@ pub fn watch(post: Post<Change>) {
                 let _ = UnhookWinEvent(old);
             }
             FILLED.set((id(h), IsZoomed(h).as_bool()));
-            if FOLLOW.load(Relaxed) {
+            if FOLLOW.load(SeqCst) {
                 let thread = GetWindowThreadProcessId(h, None);
                 if thread != 0 {
                     let e = EVENT_OBJECT_LOCATIONCHANGE;
@@ -903,9 +913,13 @@ pub fn watch(post: Post<Change>) {
         ] {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
+        WATCHER.store(GetCurrentThreadId(), SeqCst);
         follow(GetForegroundWindow());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.hwnd.is_invalid() && m.message == WM_APP {
+                follow(GetForegroundWindow());
+            }
             DispatchMessageW(&m);
         }
     });

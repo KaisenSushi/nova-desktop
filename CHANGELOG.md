@@ -6,6 +6,8 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Updates come only from the button *Check for updates*. Nothing is looked for, fetched or put in place by itself.
 - Three blocks: pinned icons on the left, Start and the apps in the middle of the screen, the clock and the status on the right. Anything can be
   dragged to any block.
+- Gaming mode, on by default: in a full-screen game the bar hides, background checks wait and memory is given back, until the game is over.
+- Far less work at rest: monitors are no longer asked for their brightness every second and a half, and on a desktop computer never. Memory is kept more tightly.
 - With a maximised window the blocks become one bar, solid or of glass.
 - Corners of any size, for the bar and for the panels. On the Start button four squares in the colour of the text, the logo of Nova, or a
   picture of your own. A line under open apps.

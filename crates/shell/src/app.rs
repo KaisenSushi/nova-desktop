@@ -177,6 +177,8 @@ pub struct App {
     pub shown: Shown,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
+    /// What waits for the end of the game.
+    put_off: Vec<Tick>,
     pub unsaved: Unsaved,
     /// The strength of the glass the file windows were told last.
     told_tint: f32,
@@ -341,6 +343,7 @@ impl App {
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
+            put_off: vec![],
             unsaved: Unsaved { learned: first, ..Unsaved::default() },
             lister: wins::Lister::default(),
             walls: HashMap::new(),
@@ -632,6 +635,8 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            // All of these wait until the game is over; see `look_around`.
+            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip if self.game => self.put_off.push(t),
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1622,7 +1627,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.maximised != Maximised::Ignore, Relaxed);
+        wins::follow(!self.game && (c.bar.hide == Hide::Covered || c.bar.maximised != Maximised::Ignore));
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.general().replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1814,6 +1819,15 @@ impl App {
             }
             for s in &self.screens {
                 s.vanish(game);
+            }
+            // The pointer comes with it, hundreds of times a second. `Tick::Look` is enough in a game.
+            wins::follow(!game && (self.st.cfg.bar.hide == Hide::Covered || self.st.cfg.bar.maximised != Maximised::Ignore));
+            if game {
+                self.later(Tick::Trim, 3000);
+            } else {
+                for t in std::mem::take(&mut self.put_off) {
+                    self.after(t, 1000);
+                }
             }
             self.dirty |= topic::CLOCK;
         }

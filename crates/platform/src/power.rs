@@ -374,7 +374,8 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
         let mut internal = None;
         loop {
-            let first = if screens.is_empty() {
+            // The keys of a laptop change only its own panel. Asking a monitor on a cable costs a lot, so it is asked on `Refresh`.
+            let first = if !screens.iter().any(|s| Some(s.monitor) == internal) {
                 let Ok(c) = rx.recv() else { break };
                 c
             } else {
@@ -384,7 +385,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(_) => {
                         let mut changed = false;
-                        for s in &mut screens {
+                        for s in screens.iter_mut().filter(|s| Some(s.monitor) == internal) {
                             if let Some(v) = level(s.monitor, internal, None) {
                                 if (v - s.level).abs() >= 0.009 { s.level = v; changed = true; }
                             }
@@ -413,7 +414,8 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                     }
                 }
             }
-            if look {
+            // Without a battery nothing shows it.
+            if look && battery().is_some() {
                 let all = crate::util::monitors();
                 let mine = own(&all);
                 internal = mine;
