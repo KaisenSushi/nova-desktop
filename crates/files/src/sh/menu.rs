@@ -57,7 +57,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         let msg = if crate::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
         let _guard = MenuMessagesGuard::set(msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
         let _ = SetForegroundWindow(hwnd);
-        let id = crate::menu::ghost::picked(|| TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0);
+        let id = crate::menu::ghost::picked(|| TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0 | if themed { crate::menu::sprout::no_other() } else { 0 }, pt.x, pt.y, hwnd, None).0);
         crate::menu::halo::over();
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         drop(_guard);
@@ -222,7 +222,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
 
             ready_w.store(true, Relaxed);
             let _ = SetForegroundWindow(host);
-            let id = crate::menu::ghost::picked(|| TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, host, None).0);
+            let id = crate::menu::ghost::picked(|| TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0 | if themed { crate::menu::sprout::no_other() } else { 0 }, pt.x, pt.y, host, None).0);
             crate::menu::halo::over();
             let _ = PostMessageW(Some(host), WM_NULL, WPARAM(0), LPARAM(0));
             drop(_guard);

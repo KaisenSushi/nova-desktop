@@ -68,15 +68,16 @@ pub(super) unsafe fn no_system_shadow() {
     });
 }
 
-/// Sees to it that the menu `menu`, of which `region` is left, has its edge.
-pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
+/// Sees to it that the menu `menu`, of which `region` is left, has its edge. The window that draws it, when the menu has just come.
+pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) -> Option<HWND> {
     let old = HALOS.with_borrow_mut(|v| match v.iter().position(|x| x.menu == menu) {
         Some(i) if v[i].size == (w, h) => Err(()),
         Some(i) => Ok(Some(v.swap_remove(i).win)),
         None => Ok(None),
     });
-    let Ok(old) = old else { return };
-    if let Some(old) = old { DestroyWindow(old); }
+    let Ok(old) = old else { return None };
+    let new = old.is_none();
+    if let Some(old) = old { sprout::end(old); DestroyWindow(old); }
     let (by, class) = (spread(), crate::w("NovaHalo"));
     static CLASS: std::sync::Once = std::sync::Once::new();
     CLASS.call_once(|| {
@@ -85,7 +86,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
     });
     let win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, class.as_ptr(), ptr::null(),
         WS_POPUP, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
-    if win.is_null() { return; }
+    if win.is_null() { return None; }
     let (bw, bh) = (w - 2 * inset, h - 2 * inset);
     let size = SIZE { cx: bw + 2 * by, cy: bh + 2 * by };
     let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -104,6 +105,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
     DeleteDC(dc);
     HALOS.with_borrow_mut(|v| v.push(Halo { menu, win, size: (w, h), by: by - inset, shown: None, full: false }));
     SetTimer(win, 1, TICK, None);
+    new.then_some(win)
 }
 
 /// Follows the menu: there with it, gone with it, right behind it.
@@ -116,6 +118,7 @@ unsafe fn follow(win: HWND) {
         }
         return;
     }
+    if sprout::growing(win) { return sprout::message(win, sprout::STEP); }
     let mut r = RECT::default();
     GetWindowRect(menu, &mut r);
     let mut at = RECT::default();
@@ -134,6 +137,7 @@ unsafe fn follow(win: HWND) {
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         WM_TIMER => { follow(h); 0 }
+        sprout::BEGIN | sprout::STEP => { sprout::message(h, m); 0 }
         WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         _ => DefWindowProcW(h, m, wp, lp),
     }
@@ -141,7 +145,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// The menu is closed, before anything is done about what was picked.
 pub(crate) fn over() {
-    for h in HALOS.with_borrow_mut(std::mem::take) { unsafe { DestroyWindow(h.win); } }
+    for h in HALOS.with_borrow_mut(std::mem::take) { unsafe { sprout::end(h.win); DestroyWindow(h.win); } }
 }
 
 #[cfg(test)]

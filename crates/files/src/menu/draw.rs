@@ -90,6 +90,10 @@ unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> i32 {
     1
 }
 
+/// Lets a menu grow once its shape has been seen to, however that ended.
+struct Grow(HWND, HWND, (i32, i32));
+impl Drop for Grow { fn drop(&mut self) { unsafe { super::sprout::begin(self.0, self.1, self.2) } } }
+
 /// Trims the light native popup frame and rounds the corners through `menu::chrome` (custom dark-menu chrome).
 /// `DRAWITEMSTRUCT::hwndItem` holds the menu's `HMENU`, not a window, which is why the popups are looked up by class:
 /// every menu, submenus included, is a `#32768` window of this thread.
@@ -102,7 +106,8 @@ unsafe fn shape() {
         GetWindowRect(hwnd, &mut r);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         if w < 8 || h < 8 { continue }
-        halo::behind(hwnd, w, h, chrome::frame_inset(), chrome::radius());
+        let new = halo::behind(hwnd, w, h, chrome::frame_inset(), chrome::radius());
+        let _grow = new.map(|win| Grow(hwnd, win, (w, h)));
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h) { continue }
         if GLASS.get() { winrust_common::style::set_glass(hwnd, 0, Some(1)); }
         chrome::trim(hwnd, w, h); // custom: clip the light theme frame and keep rounded corners

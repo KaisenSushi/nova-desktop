@@ -183,6 +183,13 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// A menu growing out of a drop at the pointer, and back into it.
+    pub fn menu(&self) -> Option<Spring> {
+        self.spring(23.0, 0.74)
+    }
+    pub fn menu_out(&self) -> Option<Spring> {
+        self.spring(36.0, 1.0)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }

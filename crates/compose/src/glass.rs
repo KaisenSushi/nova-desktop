@@ -217,6 +217,15 @@ pub struct Shape {
     pub radius: f32,
 }
 
+impl Shape {
+    /// What both of them cover.
+    pub fn within(self, o: Shape) -> Shape {
+        let (a, b) = (self.rect, o.rect);
+        let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+        Shape { rect: rect(x, y, (a.right().min(b.right()) - x).max(0.0), (a.bottom().min(b.bottom()) - y).max(0.0)), radius: self.radius.max(o.radius) }
+    }
+}
+
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
@@ -788,6 +797,26 @@ impl Glass {
         // The native blur is already in place. Animate content, not the HWND.
         fade(&self.content, Some(0.0), 1.0, time, Duration::ZERO)
     }
+    /// A drop of itself around `at`, a point on the screen: what it opens out of. That point holds still on the way.
+    pub fn drop_at(&self, at: (f32, f32)) -> Result<Shape> {
+        let full = self.target();
+        let r = full.rect;
+        let (ax, ay) = (((at.0 - r.x) / r.w.max(1.0)).clamp(0.0, 1.0), ((at.1 - r.y) / r.h.max(1.0)).clamp(0.0, 1.0));
+        self.set_anchor(ax, ay)?;
+        let d = (full.radius * 2.0).min(r.w).min(r.h);
+        Ok(Shape { rect: rect(r.x + (r.w - d) * ax, r.y + (r.h - d) * ay, d, d), ..full })
+    }
+    /// Open out of a drop. What is on it comes a little later.
+    pub fn sprout(&self, at: (f32, f32), spring: Spring, time: Duration) -> Result<()> {
+        let full = self.target();
+        let small = self.drop_at(at)?;
+        self.move_to(small, None)?;
+        self.move_to(full, Some(spring))?;
+        for v in [&self.content, &self.above] {
+            fade(v, Some(0.0), 1.0, time, time / 3)?;
+        }
+        Ok(())
+    }
     pub fn settled(&self, now: Instant) -> bool {
         self.values.borrow().iter().all(|v| v.settled(now))
     }
@@ -944,6 +973,22 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         self.dim(None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
+    }
+    /// Back into a drop, with `spring`, and gone at the end of `time`: what is on it first, the glass last.
+    pub fn sink(&self, spring: Spring, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        let (r, (ax, ay)) = (self.target().rect, self.anchor());
+        let small = self.drop_at((r.x + r.w * ax, r.y + r.h * ay))?;
+        self.move_to(small, Some(spring))?;
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        self.dim(None, 0.0, time / 3, time * 2 / 3)?;
+        for v in [&self.content, &self.above] {
+            fade(v, None, 0.0, time / 3, Duration::ZERO)?;
+        }
+        Ok(())
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

@@ -46,6 +46,9 @@ pub struct Cargo {
 }
 
 /// The same glass, only `part` as wide.
+/// How long the compositor takes to show a change (measured: a panel that grew was this far behind its blur).
+const LAG: Duration = Duration::from_millis(24);
+
 fn narrow(s: Shape, part: f32) -> Shape {
     let w = (s.rect.w * part).max(s.radius * 2.0);
     Shape { rect: rect(s.rect.cx() - w / 2.0, s.rect.y, w, s.rect.h), ..s }
@@ -676,6 +679,7 @@ impl Overlay {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    let before = s.rect;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
                     let spring = if jump || matches!(p.what, What::Settings(_)) && shown.settings_pos.is_some() {
@@ -687,6 +691,10 @@ impl Overlay {
                         motion.follow().filter(|_| quick).or(motion.panel())
                     };
                     s.update(&cx, &p.what, r, dirty, spring)?;
+                    // Another menu somewhere else opens like the first.
+                    if let Some(spring) = motion.menu().filter(|_| jump && (before.x, before.y) != (r.x, r.y)) {
+                        s.glass.sprout((p.from.x * self.scale, p.from.y * self.scale), spring, motion.content_in())?;
+                    }
                     // One of them may take the place of another: settings, search, Alt+Tab.
                     let floats = p.what == What::Switcher && views::switcher::cards(st);
                     s.glass.flat(floats)?;
@@ -720,6 +728,9 @@ impl Overlay {
                     s.glass.wake(true)?;
                     if self.style.limited_host { s.glass.live_in(from, time)?; }
                     else { s.glass.pop_in(from, time)?; }
+                    if let Some(spring) = motion.menu().filter(|_| matches!(p.what, What::Menu(_))) {
+                        s.glass.sprout(from, spring, motion.content_in())?;
+                    }
                     // The line of the quick search opens to both sides.
                     if let Some(spring) = motion.panel().filter(|_| p.what == What::Find) {
                         let full = s.glass.target();
@@ -736,7 +747,11 @@ impl Overlay {
                     if s.what == What::Find && motion.retreat().is_some() {
                         s.glass.move_to(narrow(s.glass.target(), 0.7), motion.retreat())?;
                     }
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    if let Some(spring) = motion.menu_out().filter(|_| matches!(s.what, What::Menu(_))) {
+                        s.glass.sink(spring, motion.popover())?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -1251,8 +1266,10 @@ impl Overlay {
             let island = matches!(s.what, What::Island(_)) || s.glass.is_bare();
             s.glass.panel_rim(island);
             if island { s.glass.native_underlay(false); continue; }
-            let shape = s.glass.shape(now);
-            if !s.glass.settled(now) { next = Some(now + Duration::from_millis(8)); }
+            // What the compositor was told shows a few frames later. The blur must not get ahead of the glass, on neither way.
+            let late = now.checked_sub(LAG).unwrap_or(now);
+            let shape = s.glass.shape(late).within(s.glass.shape(now));
+            if !s.glass.settled(late) { next = Some(now + Duration::from_millis(8)); }
             let r = shape.rect;
             let (x,y) = (r.x.round() as i32, r.y.round() as i32);
             // Frost covers full pixels. Composition resolves partial corner pixels.

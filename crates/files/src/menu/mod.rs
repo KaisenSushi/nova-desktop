@@ -11,6 +11,7 @@ mod chrome; // custom frame padding and rounded-region trim
 mod draw;
 pub(crate) mod ghost;
 pub(crate) mod halo;
+pub(crate) mod sprout;
 pub use draw::message;
 #[repr(C)]
 struct Entry {
@@ -160,7 +161,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
     // Windows lets a menu come up out of a picture of it, in which glass is black.
-    let how = TPM_RETURNCMD | TPM_RIGHTBUTTON | if much > 0 { TPM_NOANIMATION } else { 0 };
+    let how = TPM_RETURNCMD | TPM_RIGHTBUTTON | if much > 0 { TPM_NOANIMATION } else { sprout::no_other() };
     let id = with_popup_scale(scale, || ghost::picked(|| {
         GLASS.set(much > 0);
         struct Over;
