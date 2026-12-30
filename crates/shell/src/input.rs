@@ -977,8 +977,9 @@ impl App {
                 self.dirty |= topic::VIEW;
                 return;
             }
-            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.folder_view.is_some() && !searching => {
+            VK_ESCAPE if self.panel() == Some(&What::Start) && (self.st.folder_view.is_some() || self.st.all_apps) && !searching => {
                 self.st.folder_view = None;
+                self.st.all_apps = false;
                 self.dirty |= topic::VIEW;
                 return;
             }

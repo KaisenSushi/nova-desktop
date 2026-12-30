@@ -169,6 +169,10 @@ impl App {
                 self.st.folder_view = name;
                 self.dirty |= topic::VIEW;
             }
+            Act::AllApps(on) => {
+                self.st.all_apps = on;
+                self.dirty |= topic::VIEW;
+            }
             Act::GroupPin(id, name) => {
                 if self.panel() != Some(&What::Start) { self.open(What::Start, None, None); }
                 self.st.drafts.remove(&Field::Search);
@@ -711,6 +715,12 @@ impl App {
     /// Open what is chosen among the results, and remember that.
     pub fn choose_result(&mut self, admin: bool, at: At) {
         let Some(h) = self.st.results.get(self.st.selected).cloned() else { return };
+        if crate::views::start::is_sum(&h) {
+            let one = (h.sub.clone(), h.title.clone());
+            self.st.sums.retain(|s| *s != one);
+            self.st.sums.insert(0, one);
+            self.st.sums.truncate(3);
+        }
         // A line of the Run window is remembered when it has worked.
         if let Some(what) = crate::search::key(&h).filter(|k| !k.starts_with("run:")) {
             let q = self.st.draft(Field::Search).to_string();

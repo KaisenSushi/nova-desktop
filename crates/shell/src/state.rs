@@ -181,6 +181,7 @@ pub enum Act {
     StartPin(String, bool),
     GroupPin(String, Option<String>),
     ViewFolder(Option<String>),
+    AllApps(bool),
     RemoveFolder(String),
     Uninstall(String),
     HideApp(String),
@@ -460,6 +461,10 @@ pub struct State {
     pub merging: Option<String>,
     pub folder_edit: Option<String>,
     pub folder_view: Option<String>,
+    /// Start shows all apps instead of the pinned ones.
+    pub all_apps: bool,
+    /// Sums that were copied and what they came to, the last one first. Only until Nova ends.
+    pub sums: Vec<(String, String)>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -600,6 +605,8 @@ impl State {
             merging: None,
             folder_edit: None,
             folder_view: None,
+            all_apps: false,
+            sums: vec![],
             drafts: Default::default(),
             field: None,
             results: vec![],

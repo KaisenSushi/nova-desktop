@@ -41,7 +41,7 @@ const NAME: f32 = 36.0;
 fn front(n: usize, ctx: Ctx) -> (f32, f32) {
     let (k, off) = DEPTH[(n / 2).min(2)];
     let reach = off + k / 2.0;
-    let w = (ctx.w * 0.86 / 2.0 / reach).min(ctx.w * 0.34).min(ctx.h * 0.45 * 1.6).min(640.0);
+    let w = (ctx.w * 0.86 / 2.0 / reach).min(ctx.w * 0.25).min(ctx.h * 0.33 * 1.6).min(480.0);
     (w, w * reach)
 }
 /// Which windows are on show and where their pictures are, those behind others first. The list goes round, so the

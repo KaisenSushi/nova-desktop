@@ -203,6 +203,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.results = crate::search::results(st, "no");
             What::Find
         }
+        "start-all" => {
+            st.all_apps = true;
+            What::Start
+        }
+        "search-sum" => {
+            st.sums = vec![("1299*0.8".into(), "1039.2".into()), ("60*24*7".into(), "10080".into())];
+            st.drafts.insert(Field::Search, TextBox::new("15% of 249"));
+            st.field = Some(Field::Search);
+            st.results = crate::search::results(st, "15% of 249");
+            st.selected = 0;
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -784,7 +796,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

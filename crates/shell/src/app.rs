@@ -2062,6 +2062,7 @@ impl App {
                 self.st.gone.clear();
                 self.st.folder_edit = None;
                 self.st.folder_view = None;
+                self.st.all_apps = false;
                 if self.st.cfg.search.disk() {
                     smooth_platform::files::warm();
                 }

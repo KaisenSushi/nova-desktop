@@ -58,26 +58,44 @@ fn start_folders_preserve_order_and_do_not_change_bar_pins() {
 
 #[cfg(test)]
 #[test]
-fn the_apps_scroll_alone_unless_there_is_no_room() {
+fn start_is_as_high_as_what_it_shows() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
     st.apps = (0..60).map(|i| smooth_platform::apps::App { id: i.to_string(), name: i.to_string(), ..Default::default() }).collect();
     st.recent = vec![("a".into(), "a".into())];
     let pin = |n: usize| Some((0..n).map(|i| i.to_string()).collect::<Vec<_>>());
+    st.cfg.bar.start_pins = pin(6);
+    assert!(parts(&st).eq([Part::Pinned, Part::Recent]), "all apps are one click away");
+    let low = size(&st, ctx).1;
     st.cfg.bar.start_pins = pin(12);
-    assert_eq!(apps_alone(&st, room(&st, ctx)).map(f32::round), Some((2.4 * TILE).round()));
-    st.cfg.bar.start_pins = pin(30);
-    assert_eq!(apps_alone(&st, room(&st, ctx)), None, "too many pins: all of it scrolls");
-    st.cfg.bar.start_pins = pin(12);
-    assert_eq!(apps_alone(&st, room(&st, Ctx { h: 560.0, ..ctx })), None, "a low screen");
-    st.cfg.bar.start_pins = pin(30);
+    assert_eq!((size(&st, ctx).1 - low).round(), TILE);
+    assert!(!scrolls(&st, room(&st, ctx)));
+    assert!(scrolls(&st, room(&st, Ctx { h: 380.0, ..ctx })), "a low screen");
+    st.all_apps = true;
+    assert!(parts(&st).eq([Part::Apps]) && scrolls(&st, room(&st, ctx)));
+    st.all_apps = false;
     st.cfg.search.parts = vec![Part::Apps, Part::Recent];
-    assert!(apps_alone(&st, room(&st, ctx)).is_some(), "pins that are not shown do not count");
-    st.cfg.search.parts = vec![Part::Places, Part::Recent];
-    assert!(apps_alone(&st, room(&st, ctx)).is_none() && parts(&st).eq([Part::Places, Part::Recent]));
+    assert!(parts(&st).eq([Part::Apps, Part::Recent]), "nothing stands before them");
     st.cfg.search.parts.clear();
     assert!(size(&st, ctx).1 > 0.0);
+}
+#[cfg(test)]
+#[test]
+fn a_sum_is_shown_large_until_something_else_is_chosen() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut st = State::new(Default::default(), look);
+    let ask = |st: &mut State, q: &str| {
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new(q));
+        st.results = crate::search::results(st, q);
+    };
+    ask(&mut st, "15% of 249");
+    assert_eq!(sum(&st).map(|h| h.title.as_str()), Some("37.35"));
+    st.selected = 1;
+    assert!(sum(&st).is_none());
+    st.selected = 0;
+    ask(&mut st, "249");
+    assert!(sum(&st).is_none());
 }
 
 /// The apps listed below the pins.
@@ -92,29 +110,39 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
-/// The same with and without a search: nothing jumps while one types.
+/// The sum that is typed, as long as nothing else among the results is chosen.
+pub fn sum(st: &State) -> Option<&Hit> {
+    st.results.first().filter(|h| searching(st) && st.selected == 0 && is_sum(h))
+}
+pub fn is_sum(h: &Hit) -> bool {
+    h.icon == IconRef::Glyph(g::CALC)
+}
+const SUM: f32 = 156.0;
+const TAPE: f32 = 36.0;
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    // The beginning of all apps, so that it is clear there is more below.
-    let list: f32 = parts(st).map(|p| match p {
-        Part::Pinned => 30.0 + pin_rows(st).min(MOST_PINS) as f32 * TILE,
-        Part::Apps => HEAD + 2.4 * TILE,
-        p => height(st, p),
-    }).sum();
-    // The card beside them: 200 above its lines, of which an app has up to six.
-    let results = 48.0 + 12.0 + (ROWS as f32 * ROW).max(200.0 + 6.0 * LINE) + 12.0 + 20.0;
-    (640.0, (PAD + (48.0 + 12.0 + list + 10.0 + 40.0).max(results) + PAD).min(ctx.h - 24.0))
+    let inner = if sum(st).is_some() {
+        SUM + if st.sums.is_empty() { 0.0 } else { 10.0 + st.sums.len() as f32 * TAPE } + 12.0 + 20.0
+    } else if searching(st) {
+        // The card beside them: 200 above its lines, of which an app has up to six.
+        (ROWS as f32 * ROW).max(200.0 + 6.0 * LINE) + 12.0 + 20.0
+    } else {
+        // Of all apps so much that it is clear there is more below.
+        parts(st).map(|p| height(st, p).min(HEAD + 5.4 * TILE)).sum::<f32>() + 10.0 + 40.0
+    };
+    (640.0, (PAD + 48.0 + 12.0 + inner + PAD).min(ctx.h - 24.0))
 }
 
 const HEAD: f32 = 34.0;
-/// With more rows of pins than this, they and the apps are one list again.
-const MOST_PINS: usize = 3;
 fn pin_rows(st: &State) -> usize {
     tiles(st).len().div_ceil(COLS).max(1)
 }
-/// The parts there is something to show for, from the top.
+/// The parts there is something to show for, from the top. All apps have the panel for themselves, behind a button beside the pins.
 fn parts(st: &State) -> impl Iterator<Item = Part> + '_ {
-    st.cfg.search.parts.iter().copied().filter(|p| match p {
-        Part::Apps => !st.apps.is_empty(),
+    let pins = st.cfg.search.parts.contains(&Part::Pinned);
+    st.cfg.search.parts.iter().copied().filter(move |p| match p {
+        Part::Apps => !st.apps.is_empty() && (st.all_apps || !pins),
+        _ if st.all_apps => false,
         Part::Recent => !st.recent.is_empty(),
         _ => true,
     })
@@ -128,11 +156,9 @@ fn height(st: &State, p: Part) -> f32 {
         Part::Places => HEAD + TILE,
     }
 }
-/// How high the list of all apps is when it scrolls by itself, in a room `h` high. `None`: everything scrolls together.
-fn apps_alone(st: &State, h: f32) -> Option<f32> {
-    let others: f32 = parts(st).filter(|p| *p != Part::Apps).map(|p| height(st, p)).sum();
-    let left = h - others - HEAD;
-    (parts(st).any(|p| p == Part::Apps) && (!st.cfg.search.parts.contains(&Part::Pinned) || pin_rows(st) <= MOST_PINS) && left >= 1.4 * TILE).then_some(left)
+/// Whether there is more than fits into a room `h` high.
+fn scrolls(st: &State, h: f32) -> bool {
+    parts(st).map(|p| height(st, p)).sum::<f32>() > h + 0.5
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -142,26 +168,31 @@ pub fn draw(ui: &mut Ui) {
     if st.folder_edit.is_some() {
         ui.field(top, Field::Folder, &format!("{}  ·  Enter", tr("Folder")), Some(g::FOLDER), 15.0);
     } else {
-        ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+        // No box around it: there is nothing else to type into.
+        let hint = tr("Apps, files, the web or a sum");
+        let s = ui.spot(top, hint, 14.0, Act::Field(Field::Search));
+        s.role = Role::Field;
+        s.glow = None;
+        let mut line = top.inset(6.0, 0.0);
+        ui.p.icon(g::SEARCH, line.cut_left(20.0), 18.0, c.dim);
+        line.cut_left(12.0);
+        ui.edit(line, Field::Search, hint, 18.0);
     }
     a.cut_top(12.0);
+    if let Some(h) = sum(st) {
+        return big_sum(ui, a, h);
+    }
     if searching(st) {
         return results(ui, a);
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    match apps_alone(st, a.h) {
-        Some(room) => {
-            for p in parts(st) {
-                if p == Part::Apps {
-                    heading(ui, &mut a, tr("All apps"));
-                    ui.out.body = Some((a.cut_top(room), height(st, p) - HEAD));
-                } else {
-                    part(ui, &mut a, p);
-                }
-            }
+    if scrolls(st, a.h) {
+        ui.out.body = Some((a, parts(st).map(|p| height(st, p)).sum()));
+    } else {
+        for p in parts(st) {
+            part(ui, &mut a, p);
         }
-        None => ui.out.body = Some((a, parts(st).map(|p| height(st, p)).sum())),
     }
 
     let me = foot.cut_left(260.0);
@@ -201,18 +232,15 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
 
-/// The part that scrolls, see `apps_alone`. Its height is not known here, but that nothing else is drawn already is.
+/// All of it, when it scrolls.
 pub fn body(ui: &mut Ui) {
     let mut a = ui.p.area();
-    let st = ui.st;
-    if apps_alone(st, room(st, ui.ctx)).is_some() {
-        return all_apps(ui, &mut a);
-    }
-    for p in parts(st) {
+    for p in parts(ui.st) {
         part(ui, &mut a, p);
     }
 }
 /// What `draw` has for the parts, when the panel is as high as it wants to be.
+#[cfg(test)]
 fn room(st: &State, ctx: Ctx) -> f32 {
     crate::layout::popover(st, ctx, Rect::default(), size(st, ctx)).h - (PAD + 48.0 + 12.0 + 10.0 + 40.0 + PAD)
 }
@@ -223,7 +251,15 @@ fn part(ui: &mut Ui, a: &mut Rect, p: Part) {
     match p {
         Part::Pinned => pins(ui, a),
         Part::Apps => {
-            heading(ui, a, tr("All apps"));
+            if ui.st.all_apps {
+                let head = a.cut_top(HEAD);
+                let label = format!("‹  {}", tr("Pinned"));
+                let back = rect(head.x - 6.0, head.y + 2.0, ui.p.measure(&label, 13.0, 600).ceil() + 24.0, HEAD - 6.0);
+                ui.spot(back, &label, 10.0, Act::AllApps(false));
+                ui.text(&label, back.inset(12.0, 0.0), 13.0, 600, ui.c.text);
+            } else {
+                heading(ui, a, tr("All apps"));
+            }
             all_apps(ui, a);
         }
         Part::Recent => {
@@ -290,6 +326,13 @@ fn pins(ui: &mut Ui, a: &mut Rect) {
         ui.text(&label, back.inset(12., 0.), 13., 600, c.text);
     } else {
         ui.text(tr("Pinned"), header, 13.0, 600, c.dim);
+        if st.cfg.search.parts.contains(&Part::Apps) && !st.apps.is_empty() {
+            let label = format!("{}  ›", tr("All apps"));
+            let w = ui.p.measure(&label, 13.0, 600).ceil() + 24.0;
+            let r = rect(header.right() + 6.0 - w, header.y + 1.0, w, header.h - 2.0);
+            ui.spot(r, tr("All apps"), 10.0, Act::AllApps(true));
+            ui.text(&label, r.inset(12.0, 0.0), 13.0, 600, c.dim);
+        }
     }
     let pins = tiles(st);
     if pins.is_empty() {
@@ -310,10 +353,38 @@ fn pins(ui: &mut Ui, a: &mut Rect) {
     }
 }
 
-fn results(ui: &mut Ui, mut a: Rect) {
+/// What was typed, what it comes to, and below that the sums copied before.
+fn big_sum(ui: &mut Ui, mut a: Rect, h: &Hit) {
     let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(20.0);
-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+    let foot = a.cut_bottom(20.0);
+    a.cut_bottom(12.0);
+    let card = a.cut_top(SUM.min(a.h));
+    ui.card(card);
+    ui.spot(card, &format!("{} = {}", h.sub, h.title), 16.0, Act::Result(0));
+    let r = card.inset(22.0, 0.0);
+    ui.right(&h.sub, rect(r.x, r.y + 28.0, r.w, 24.0), 15.0, 400, c.dim);
+    // Long numbers get smaller instead of being cut off.
+    let size = (52.0 * r.w / ui.p.measure(&h.title, 52.0, 600).max(1.0)).min(52.0);
+    ui.right(&h.title, rect(r.x, r.y + 58.0, r.w, 68.0), size, 600, c.text);
+    a.cut_top(10.0);
+    for (sum, value) in &st.sums {
+        if a.h < TAPE {
+            break;
+        }
+        let line = a.cut_top(TAPE).inset(0.0, 2.0);
+        ui.spot(line, &format!("{sum} = {value}"), 10.0, Act::Copy(value.clone()));
+        let mut r = line.inset(22.0, 0.0);
+        let w = ui.p.measure(value, 13.5, 600).ceil() + 2.0;
+        ui.right(value, r.cut_right(w), 13.5, 600, c.text);
+        r.cut_right(12.0);
+        ui.text(sum, r, 13.0, 400, c.dim);
+    }
+    let more = [("↓", tr("Other results"))];
+    keys(ui, foot, [("Enter", tr("Copy"))].into_iter().chain(more.into_iter().filter(|_| st.results.len() > 1)));
+}
+fn keys(ui: &mut Ui, mut foot: Rect, all: impl Iterator<Item = (&'static str, &'static str)>) {
+    let c = ui.c;
+    for (key, what) in all {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
         let k = foot.cut_left(w);
         ui.p.fill(k, 6.0, c.track);
@@ -322,6 +393,12 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
+}
+
+fn results(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let foot = a.cut_bottom(20.0);
+    keys(ui, foot, [("↑ ↓", tr("Choose")), ("Ctrl + Enter", tr("As administrator"))].into_iter());
     a.cut_bottom(12.0);
     let mut side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);
