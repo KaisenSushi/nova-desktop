@@ -26,7 +26,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Group(id) => {
             let n = st.members(id, ctx.monitor).len().max(1);
-            (wide(n) as f32 * 84.0 + 24.0, (n.div_ceil(wide(n)) as f32 * 86.0 + 24.0 + 40.0).min(max))
+            (n.min(GROUPED) as f32 * CELL + 16.0, (n.div_ceil(GROUPED) as f32 * CELL + 16.0).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0 + 42.0),
@@ -60,10 +60,18 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let i = match w {
         What::Weather => return weather(ui, a),
         What::Group(id) => {
-            let v = st.members(id, ui.ctx.monitor);
-            grid(ui, &v, wide(v.len()));
-            let r = ui.p.area().inset(14.0, 12.0).cut_bottom(32.0);
-            ui.button(r, None, tr("Ungroup"), Kind::Normal, Act::Ungroup(id.clone()));
+            // Only the pictures; a name comes up under the pointer.
+            for (n, t) in st.members(id, ui.ctx.monitor).iter().enumerate() {
+                let r = rect(8.0 + (n % GROUPED) as f32 * CELL, 8.0 + (n / GROUPED) as f32 * CELL, CELL, CELL).inset(2.0, 2.0);
+                let name = super::bar::button_name(st, &t.id, ui.ctx.monitor);
+                let s = ui.spot(r, &name, 12.0, Act::None);
+                (s.act, s.alt) = super::bar::button_acts(&t.id);
+                s.tip = Some(name);
+                draw_sprite(ui.p, &c, &super::bar::face(st, &t.id), r.center(30.0, 30.0));
+                if !t.windows.is_empty() {
+                    ui.p.fill(rect(r.cx() - 3.0, r.bottom() - 4.0, 6.0, 2.5), 1.25, if st.alert(t) { c.warn } else { c.accent });
+                }
+            }
             return;
         }
         What::Windows(id) => return app_windows(ui, id),
@@ -181,10 +189,9 @@ fn grid(ui: &mut Ui, tasks: &[smooth_core::tasks::Task], columns: usize) {
         }
     }
 }
-/// How many of a group stand side by side.
-fn wide(n: usize) -> usize {
-    n.clamp(2, 4)
-}
+/// The apps of a group: how many stand side by side, and the room each has.
+const GROUPED: usize = 6;
+const CELL: f32 = 50.0;
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let c = ui.c;

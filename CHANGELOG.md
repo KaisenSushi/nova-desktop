@@ -7,6 +7,7 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Three blocks: pinned icons on the left, Start and the apps in the middle of the screen, the clock and the status on the right. Anything can be
   dragged to any block.
 - Gaming mode, on by default: in a full-screen game the bar hides, background checks wait and memory is given back, until the game is over.
+- App groups without a plate: a small row of icons when open, with their names under the pointer. Ungroup is in the right-click menu.
 - Menus grow out of a drop at the pointer, those of the desktop and of files too; those of the bar with a little swing, and back into it.
 - A calmer Start: the pinned apps, with all apps one click away, and no higher than what it shows. A sum fills it with its result; Enter copies
   it, and the last three stay below.

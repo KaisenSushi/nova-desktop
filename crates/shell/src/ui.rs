@@ -445,14 +445,13 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Sign(g) => {
             app_sign(p, c, *g, r);
         }
+        // No plate behind them: they are small enough as it is.
         Drawn::Group(v) => {
-            p.fill(r, r.h * 0.26, c.track);
-            let side = r.w * 0.36;
-            let (gap, edge) = (r.w * 0.06, (r.w - side * 2.0 - r.w * 0.06) / 2.0);
-            // Two of them stand in the middle.
-            let down = if v.len() > 2 { 0.0 } else { (side + gap) / 2.0 };
+            let side = r.w * if v.len() > 2 { 0.47 } else { 0.56 };
+            let far = r.w - side;
             for (n, d) in v.iter().take(4).enumerate() {
-                draw_sprite(p, c, d, rect(r.x + edge + (n % 2) as f32 * (side + gap), r.y + edge + down + (n / 2) as f32 * (side + gap), side, side));
+                let (x, y) = if v.len() > 2 { ((n % 2) as f32, (n / 2) as f32) } else { (n as f32, n as f32) };
+                draw_sprite(p, c, d, rect(r.x + x * far, r.y + y * far, side, side));
             }
         }
         Drawn::Mark(smooth_core::config::Mark::Nova) => logo(p, r, c.text),
