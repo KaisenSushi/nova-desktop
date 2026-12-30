@@ -44,10 +44,10 @@ thread_local! {
 /// What the picture has to cover: from where it is seen now to where it will rest.
 fn span(at: i32, to: i32, view: i32) -> (i32, i32) { (at.min(to), at.max(to) + view) }
 
-unsafe fn head_h(list: HWND) -> i32 {
+pub(crate) unsafe fn head_h(list: HWND) -> i32 {
     let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
     let mut r: RECT = std::mem::zeroed();
-    if !hdr.is_null() { GetClientRect(hdr, &mut r); }
+    if !hdr.is_null() && IsWindowVisible(hdr) != 0 { GetClientRect(hdr, &mut r); }
     r.bottom
 }
 /// The rows as the list paints them now.
@@ -133,7 +133,7 @@ pub(crate) unsafe fn paint(list: HWND) -> bool {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(list, &mut ps);
         let from = (s.shown - s.all.top).max(0);
-        BitBlt(dc, 0, s.head, s.all.w, s.all.h - from, s.all.dc, 0, from, SRCCOPY);
+        winrust_common::backbuf::put(dc, 0, s.head, s.all.w, s.all.h - from, s.all.dc, 0, from);
         EndPaint(list, &ps);
         true
     })

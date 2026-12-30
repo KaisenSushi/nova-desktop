@@ -85,7 +85,7 @@ fn read(path: &Path) -> i32 {
 }
 
 /// The icon of a place of the shell that is no folder on the disk (`::{...}`); -1 = this Windows has no such place.
-fn place_icon(name: &str) -> i32 {
+pub(crate) fn place_icon(name: &str) -> i32 {
     use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{Common::ITEMIDLIST, SHParseDisplayName}};
     let (name, mut id) = (w(name), ptr::null_mut::<ITEMIDLIST>());
     if unsafe { SHParseDisplayName(windows::core::PCWSTR(name.as_ptr()), None, &mut id, 0, None) }.is_err() { return -1; }

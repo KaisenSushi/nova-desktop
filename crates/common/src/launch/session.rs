@@ -80,6 +80,24 @@ pub fn has_session_user_token() -> bool {
     })
 }
 
+/// Every process of this session that could lend its token is elevated: UAC is turned off, or this is the built-in
+/// Administrator. False when Windows would not say.
+pub(super) fn all_elevated() -> bool {
+    use windows_sys::Win32::{Security::TOKEN_QUERY, System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION}};
+    let donors = session_donors();
+    !donors.is_empty() && donors.into_iter().all(|pid| unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() { return false; }
+        let mut tok = std::ptr::null_mut();
+        let got = OpenProcessToken(p, TOKEN_QUERY, &mut tok) != 0;
+        CloseHandle(p);
+        if !got { return false; }
+        let elevation = token_elevation(tok);
+        CloseHandle(tok);
+        elevation == Some(true)
+    })
+}
+
 #[link(name = "userenv")]
 unsafe extern "system" {
     fn CreateEnvironmentBlock(env: *mut *mut core::ffi::c_void, token: windows_sys::Win32::Foundation::HANDLE, inherit: i32) -> i32;

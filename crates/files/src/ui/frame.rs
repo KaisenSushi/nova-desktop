@@ -17,6 +17,27 @@ pub fn dark_title(h: HWND) {
     }
 }
 
+/// The blur of what is behind the file window, under its own colour.
+pub fn glass(h: HWND, on: bool) {
+    let look = winrust_common::home::look().filter(|l| on && l.glass);
+    // darker than the glass of the bar: there are lists to read here
+    let clear = look.map_or(0.0, |l| (1.0 - l.tint.clamp(0.0, 1.0)) * if l.liquid { 1.4 } else { 0.55 });
+    let veil = look.map_or(0, |_| ((1.0 - clear.min(0.45)) * 255.0) as u8);
+    if look.is_some_and(|l| l.liquid) {
+        let edge = mix(pal().line, pal().text, 0.3);
+        unsafe { DwmSetWindowAttribute(h, 34, &edge as *const _ as _, 4) };
+    }
+    let was = winrust_common::backbuf::veil();
+    winrust_common::backbuf::set_veil(veil, pal().bg & 0xC0_C0C0 != 0);
+    unsafe {
+        // next to no colour of its own: with more of it Windows makes black a grey
+        winrust_common::style::set_glass(h, 0, (veil > 0).then_some(1));
+        let brush = BRUSH.replace(0);
+        if brush != 0 { DeleteObject(brush as HGDIOBJ); }
+        if was != winrust_common::backbuf::veil() { RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN); }
+    }
+}
+
 /// Shows a new window with `show`, but on screen only once it is painted: Windows puts a window up at once, and until its
 /// first WM_PAINT what it had at its first size is plain white (#2552). Painting right after `show` is still too late now and
 /// then; a cloaked window counts as visible, so it can paint before anyone sees it. The price is Windows' opening animation.
@@ -46,7 +67,7 @@ pub unsafe fn restyle(h: HWND) {
         }
         1
     }
-    NEW_W.set(0); // the New button is measured again with the new style's font
+    LABEL_W.set([0; 4]); // the buttons with words are measured again with the new style's font
     let old_brush = BRUSH.replace(0);
     if old_brush != 0 { DeleteObject(old_brush as HGDIOBJ); }
     let (a, b) = FONTS.replace((0, 0)); // keep old fonts alive until the controls switch to their replacements

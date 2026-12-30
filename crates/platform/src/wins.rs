@@ -255,6 +255,64 @@ pub fn let_forward() {
     }
 }
 
+/// What a maximised window has to grow by at its lower edge and to move by at its upper one to fill `work`. `None`: it fits,
+/// or it is something else, such as a video over the whole screen.
+fn misfit(seen: RECT, work: RECT, monitor: RECT) -> Option<(i32, i32)> {
+    let (top, bottom) = (work.top - seen.top, work.bottom - seen.bottom);
+    let near = |v: i32| v.abs() <= 160;
+    ((top, bottom) != (0, 0) && seen != monitor && near(top) && near(bottom) && (seen.left - work.left).abs() <= 1 && (seen.right - work.right).abs() <= 1).then_some((top, bottom))
+}
+/// Maximised windows of a monitor fill the space there is now. Windows tells the programs, but some do not listen, and then
+/// there is a gap between them and the bar.
+pub fn refit(monitor: isize) {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || !IsZoomed(h).as_bool() || IsIconic(h).as_bool() || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize != l.0 {
+                return true.into();
+            }
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let (mut seen, mut all) = (RECT::default(), RECT::default());
+            let known = GetMonitorInfoW(HMONITOR(l.0 as _), &mut m).as_bool()
+                && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as _, size_of::<RECT>() as u32).is_ok()
+                && GetWindowRect(h, &mut all).is_ok();
+            if let Some((top, bottom)) = known.then(|| misfit(seen, m.rcWork, m.rcMonitor)).flatten() {
+                let _ = SetWindowPos(h, None, all.left, all.top + top, all.right - all.left, all.bottom - all.top + bottom - top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+            }
+        }
+        true.into()
+    }
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(monitor)) };
+}
+
+/// What is seen of a window on the desktop, or will be once it is back from the taskbar. And does it fill its screen?
+pub fn place(h: isize) -> Option<(Rect, bool)> {
+    unsafe {
+        let w = hwnd(h);
+        if !IsIconic(w).as_bool() {
+            let mut r = RECT::default();
+            if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+                GetWindowRect(w, &mut r).ok()?;
+            }
+            return Some((from(r), IsZoomed(w).as_bool()));
+        }
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        GetWindowPlacement(w, &mut p).ok()?;
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut m).ok().ok()?;
+        if p.flags.contains(WPF_RESTORETOMAXIMIZED) {
+            return Some((from(m.rcWork), true));
+        }
+        let mut r = from(p.rcNormalPosition);
+        // It is counted from where the room for windows begins, except for tool windows.
+        if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0 {
+            r = r.offset((m.rcWork.left - m.rcMonitor.left) as f32, (m.rcWork.top - m.rcMonitor.top) as f32);
+        }
+        // Around what is seen of a window that can be sized there is an edge nobody sees.
+        let edge = if GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 == 0 { 0.0 } else { 7.0 * GetDpiForWindow(w).max(96) as f32 / 96.0 };
+        Some((rect(r.x + edge, r.y, r.w - 2.0 * edge, r.h - edge), false))
+    }
+}
+
 /// Where a window ends up when it is dropped somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landing {
@@ -578,6 +636,9 @@ pub fn screenshot_in_progress() -> bool {
     }
 }
 
+/// Our window for drawing on a screenshot, while there is one: the bar gives way to it.
+pub static DRAWING: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     if is_screenshot_tool(h) {
@@ -590,7 +651,7 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         }
         let mut pid = 0;
         GetWindowThreadProcessId(w, Some(&mut pid));
-        if pid == GetCurrentProcessId() {
+        if pid == GetCurrentProcessId() && h != DRAWING.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
@@ -607,6 +668,25 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
+}
+/// Does it fill its screen up to the bar? So does one that Windows has put beside another. `room`: what the screen has
+/// for windows (`left, top, right, bottom`); `top`: the bar is above it.
+pub fn fills(h: isize, room: (i32, i32, i32, i32), top: bool) -> bool {
+    unsafe {
+        let (w, mut r) = (hwnd(h), RECT::default());
+        if IsIconic(w).as_bool() || cloaked(w) {
+            return false;
+        }
+        IsZoomed(w).as_bool()
+            || DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_ok() && snapped((r.left, r.top, r.right, r.bottom), room, top)
+    }
+}
+/// It ends at the bar and is as large as Windows makes them: all of the height anywhere, or half of it in a corner.
+fn snapped(r: (i32, i32, i32, i32), room: (i32, i32, i32, i32), top: bool) -> bool {
+    let near = |a: i32, b: i32| a.abs_diff(b) <= 1;
+    let (h, all) = (r.3 - r.1, room.3 - room.1);
+    let at_bar = if top { near(r.1, room.1) } else { near(r.3, room.3) };
+    at_bar && (h >= all - 2 || (near(r.0, room.0) || near(r.2, room.2)) && h * 20 >= all * 9)
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
@@ -716,6 +796,8 @@ pub enum Change {
     Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
     Moved,
+    /// It was maximised, or is no longer; only with `FOLLOW`.
+    Filled,
     /// A taskbar window of Explorer was shown.
     Taskbar,
     /// A window like the one Windows shows the volume in; which one.
@@ -731,6 +813,8 @@ thread_local! {
     static POST: RefCell<Option<Post<Change>>> = const { RefCell::new(None) };
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The window in front, and whether it was maximised.
+    static FILLED: Cell<(isize, bool)> = const { Cell::new((0, false)) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
@@ -748,8 +832,20 @@ pub fn watch(post: Post<Change>) {
             // It may be on another screen now, which changes the list.
             EVENT_SYSTEM_MOVESIZEEND => Change::List,
             EVENT_OBJECT_LOCATIONCHANGE => {
+                if unsafe { GetAncestor(h, GA_ROOT) } != h {
+                    return;
+                }
+                // Told at once, and whatever else has just been told.
+                let (front, was) = FILLED.get();
+                if front == id(h) {
+                    let is = unsafe { IsZoomed(h) }.as_bool();
+                    FILLED.set((front, is));
+                    if is != was {
+                        tell(Change::Filled);
+                    }
+                }
                 let now = Instant::now();
-                if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {
+                if MOVED.get().is_some_and(|t| now - t < MOVES) {
                     return;
                 }
                 MOVED.set(Some(now));
@@ -786,6 +882,7 @@ pub fn watch(post: Post<Change>) {
             if let Some(old) = FOLLOWED.take() {
                 let _ = UnhookWinEvent(old);
             }
+            FILLED.set((id(h), IsZoomed(h).as_bool()));
             if FOLLOW.load(Relaxed) {
                 let thread = GetWindowThreadProcessId(h, None);
                 if thread != 0 {
@@ -843,7 +940,28 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_maximised_window_reaches_the_bar() {
+        let r = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
+        let (work, all) = (r(0, 0, 1920, 1040), r(0, 0, 1920, 1080));
+        assert_eq!(misfit(r(0, 0, 1920, 1021), work, all), Some((0, 19)), "made for the bar before");
+        assert_eq!(misfit(work, work, all), None);
+        assert_eq!(misfit(all, work, all), None, "over the whole screen, on purpose");
+        assert_eq!(misfit(r(0, 0, 960, 1021), work, all), None, "beside another one");
+        assert_eq!(misfit(r(0, 40, 1920, 1080), r(0, 59, 1920, 1080), all), Some((19, 0)), "the bar at the top");
+    }
 
+    #[test]
+    fn only_what_windows_put_there_counts_as_snapped() {
+        let room = (0, 0, 1920, 1040);
+        for r in [(0, 0, 960, 1040), (960, 0, 1920, 1040), (640, 0, 1280, 1040), (0, 520, 960, 1040), (960, 520, 1920, 1041)] {
+            assert!(snapped(r, room, false), "{r:?}");
+        }
+        for r in [(1620, 640, 1920, 1040), (0, 0, 960, 520), (300, 540, 1200, 1040), (0, 0, 960, 1000)] {
+            assert!(!snapped(r, room, false), "{r:?}");
+        }
+        assert!(snapped((0, 0, 960, 520), room, true) && !snapped((0, 520, 960, 1040), room, true));
+    }
     #[test]
     fn a_window_shows_the_icon_it_was_given() {
         unsafe {

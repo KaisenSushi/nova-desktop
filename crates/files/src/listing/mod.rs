@@ -26,7 +26,7 @@ pub(super) use group::{
 pub(super) use group::{bucket_of_day, BCTX, BucketCtx};
 pub(super) use icon_groups::{icon_group_label, sync_group_state};
 pub(super) use load::{load, relist};
-pub(super) use reader::{Answer, answered, go, go_tab, front, go_then, loading, on_worker, start, reload, reload_kept, reload_then, reopen};
+pub(super) use reader::{Answer, answered, go, go_tab, front, go_then, loading, on_worker, place, start, reload, reload_kept, reload_then, reopen};
 pub(super) use refresh::{TICK_MS, refresh_if_changed};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
@@ -69,7 +69,7 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(crate) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
-    let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
+    let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\Nova Desktop\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
     if col != 2 { sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
     match col {

@@ -78,7 +78,7 @@ pub(crate) unsafe fn add_menu(m: HMENU) {
                     menu::item(
                         limits,
                         id,
-                        "",
+                        "\u{EDA2}",
                         &format!(
                             "{mb} {}",
                             t!("МБ", "MB", ja: "MB", pt: "MB", zh: "MB", es: "MB", de: "MB", fr: "Mo", tr: "MB", tw: "MB", ko: "MB", cs: "MB", uk: "МБ")
@@ -169,7 +169,7 @@ pub(crate) fn command(h: HWND, id: usize) {
         }
     }
     changed(h, id == 607);
-    let cls = w("RustExplorer");
+    let cls = w("NovaExplorer");
     let mut other = std::ptr::null_mut();
     unsafe {
         loop {

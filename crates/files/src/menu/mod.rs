@@ -102,6 +102,12 @@ pub unsafe fn item_off(m: HMENU, id: usize, glyph: &'static str, label: &str) {
 }
 
 pub unsafe fn sep(m: HMENU) {
+    // What stood between two of them may be missing.
+    let mut mi: MENUITEMINFOW = std::mem::zeroed();
+    mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
+    mi.fMask = MIIM_DATA;
+    let last = GetMenuItemCount(m) - 1;
+    if last >= 0 && GetMenuItemInfoW(m, last as u32, 1, &mut mi) != 0 && ours(ODT_MENU, mi.dwItemData).is_some_and(|e| e.sep) { return; }
     insert(m, 0, "", "", false, true, std::ptr::null_mut());
 }
 
@@ -236,6 +242,12 @@ pub(crate) unsafe fn restyle(m: HMENU) {
                 crate::MENU_PIN => "\u{E718}",
                 crate::MENU_RENAME => "\u{E8AC}",
                 crate::MENU_CMD | crate::MENU_TERM => "\u{E756}",
+                crate::MENU_CMD_ADMIN | crate::MENU_PS_ADMIN => "\u{E7EF}",
+                crate::MENU_OPEN_TAB => "\u{E8A7}",
+                crate::MENU_SHORTCUT_DESKTOP => "\u{E71B}",
+                crate::MENU_WALLPAPER | crate::MENU_WALLPAPER_SCREEN..=0x9047 => "\u{E7F4}",
+                crate::MENU_LABEL => "\u{E8EC}",
+                crate::MENU_BG_FULL => "\u{E712}",
                 crate::MENU_CODE => "\u{E943}",
                 crate::MENU_CALC_SIZE => "\u{E9D9}",
                 crate::MENU_CHECKSUM => "\u{E928}",

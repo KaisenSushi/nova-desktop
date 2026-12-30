@@ -56,14 +56,19 @@ struct Selection {
 
 impl Selection {
     fn read() -> Self {
-        let pair = if std::env::var_os("WINRUST_STYLE").is_some() {
+        let pair = if std::env::var_os("NOVA_STYLE").is_some() {
             None // a process's existing preview override takes priority
         } else {
             let names = windows_looks();
-            if let Some(l) = host(&names) { return Self { light: l.light, pair: Some([Style::Win11Light, Style::Normal].map(|style| { let mut colors = [u32::MAX; 7]; colors[4] = l.accent; Look { style, colors, opacity: 100 } })) }; }
+            if let Some(l) = host(&names) { return Self::of_host(&l); }
             if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) }
         };
         Self { light: pair.is_some() && windows_is_light(), pair }
+    }
+
+    /// The colours come with it, so both styles only say what is light and what is dark.
+    fn of_host(l: &crate::home::Look) -> Self {
+        Self { light: l.light, pair: Some([Style::Win11Light, Style::Normal].map(|style| Look { style, colors: l.colors, opacity: 100 })) }
     }
 
     fn active(&self) -> Option<Look> {
@@ -123,7 +128,10 @@ fn refresh_shared() -> bool {
     let before = state.active();
     if before.is_none() { return false; }
     crate::home::refresh_look();
-    state.light = host(&windows_looks()).map_or_else(windows_is_light, |l| l.light);
+    match host(&windows_looks()) {
+        Some(l) => *state = Selection::of_host(&l), // other colours too, not only light or dark
+        None => state.light = windows_is_light(),
+    }
     state.active() != before
 }
 
@@ -161,6 +169,19 @@ mod tests {
         let pair = find_pair(&mixed, &[saved]).unwrap();
         assert_eq!(pair[1].opacity, 74);
         assert_eq!(pair[0].colors, [u32::MAX; 7]);
+    }
+
+    #[test]
+    fn all_seven_colours_of_the_larger_program_arrive() {
+        use super::super::palette::{PALS, custom_pal};
+        let (black, white, line, dim, own) = (0, 0xFF_FFFF, 0x24_2424, 0x9A_9A9A, u32::MAX);
+        let dark = crate::home::Look { light: false, colors: [black, line, own, own, white, white, dim], lang: crate::Lang::En, glass: true, liquid: false, tint: 0.6 };
+        let look = Selection::of_host(&dark).active().unwrap();
+        assert!(look.style == Style::Normal && look.colors == dark.colors);
+        let p = custom_pal(&PALS[0], look.colors);
+        assert_eq!([p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim], [black, line, 0x12_1212, 0x1F_1F1F, white, white, dim]);
+        let light = Selection::of_host(&crate::home::Look { light: true, colors: [1, 2, 3, 4, 5, 6, 7], ..dark }).active().unwrap();
+        assert!(light.style == Style::Win11Light && light.colors == [1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

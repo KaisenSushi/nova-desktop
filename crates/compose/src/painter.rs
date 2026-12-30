@@ -49,6 +49,10 @@ pub struct Shared {
     widths: RefCell<Widths>,
     /// The outlines of icons at a size of 64, and where their ink is.
     shapes: RefCell<HashMap<char, Option<(ID2D1PathGeometry1, Rect)>>>,
+    /// Nova's own icons: the lines, what has the highlight colour, what has the colour of the lines.
+    signs: RefCell<HashMap<char, [ID2D1PathGeometry1; 3]>>,
+    /// The colour of texts, and the highlight that goes with it.
+    highlight: std::cell::Cell<Option<(Color, Color)>>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
 }
@@ -72,6 +76,8 @@ impl Shared {
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 locale: Default::default(),
                 shapes: Default::default(),
+                signs: Default::default(),
+                highlight: Default::default(),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
             })
         }
@@ -449,7 +455,7 @@ impl<'a> Painter<'a> {
     }
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
-        if !self.sees(a) {
+        if !self.sees(a) || self.sign(glyph, a, size, col, false) {
             return;
         }
         let Some(b) = self.brush(col) else { return };
@@ -459,6 +465,51 @@ impl<'a> Painter<'a> {
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
+    }
+    /// Icons in the colour `text` have one part in the colour `accent` from here on.
+    pub fn highlight(&self, text: Color, accent: Color) {
+        self.gfx.shared.highlight.set(Some((text, accent)));
+    }
+    /// One of Nova's own icons. False: there is none for this.
+    fn sign(&self, glyph: char, a: Rect, size: f32, col: Color, mid: bool) -> bool {
+        use smooth_shapes::icons::{self, Figure, Seg, GRID};
+        let Some(icon) = icons::icon(glyph) else { return false };
+        let sh = &self.gfx.shared;
+        let build = |f: &[Figure], begin| {
+            self.path(|s| unsafe {
+                for f in f {
+                    s.BeginFigure(v2(f.from.0, f.from.1), begin);
+                    for g in &f.segs {
+                        match *g {
+                            Seg::Line(p) => s.AddLine(v2(p.0, p.1)),
+                            Seg::Curve(a, b, p) => s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(p.0, p.1) }),
+                        }
+                    }
+                    s.EndFigure(if f.closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+                }
+            })
+        };
+        let known = sh.signs.borrow().get(&glyph).cloned();
+        let made = known.or_else(|| Some([build(&icon.lines, D2D1_FIGURE_BEGIN_HOLLOW)?, build(&icon.accent, D2D1_FIGURE_BEGIN_FILLED)?, build(&icon.solid, D2D1_FIGURE_BEGIN_FILLED)?]));
+        let Some(parts) = made else { return false };
+        // Only next to texts in their full colour: on a highlight, or where all is faint, it has one colour.
+        let hi = sh.highlight.get().filter(|(text, _)| (text.r, text.g, text.b) == (col.r, col.g, col.b)).map_or(col, |(_, hi)| hi.alpha(col.a));
+        let (Some(ink), Some(hi)) = (self.brush(col), self.brush(hi)) else { return true };
+        let weight = icons::weight(size * self.scale);
+        let k = size / GRID;
+        let (cx, cy) = if mid { icon.ink(weight).center_point() } else { (GRID / 2.0, GRID / 2.0) };
+        unsafe {
+            let mut was = Matrix3x2::default();
+            self.dc.GetTransform(&mut was);
+            let to = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - cx * k, M32: a.cy() - cy * k };
+            self.dc.SetTransform(&(to * was));
+            self.dc.FillGeometry(&parts[1], &hi, None);
+            self.dc.FillGeometry(&parts[2], &ink, None);
+            self.dc.DrawGeometry(&parts[0], &ink, weight, &sh.round);
+            self.dc.SetTransform(&was);
+        }
+        sh.signs.borrow_mut().insert(glyph, parts);
+        true
     }
     /// The outline of an icon at a size of 64, and the box round its ink.
     fn outline(&self, glyph: char) -> Option<(ID2D1PathGeometry1, Rect)> {
@@ -493,6 +544,9 @@ impl<'a> Painter<'a> {
     /// An icon whose ink is exactly in the middle of `a`, wherever that is between the pixels. Letters are put on whole
     /// pixels, and icons do not sit in the middle of their letter, which shows inside of a round highlight.
     pub fn icon_mid(&self, glyph: char, a: Rect, size: f32, col: Color) {
+        if !self.sees(a) || self.sign(glyph, a, size, col, true) {
+            return;
+        }
         let Some((g, ink)) = self.outline(glyph).filter(|(_, i)| i.w > 0.0 && i.h > 0.0) else { return self.icon(glyph, a, size, col) };
         if !self.sees(a) {
             return;

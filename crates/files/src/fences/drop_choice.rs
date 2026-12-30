@@ -175,7 +175,7 @@ pub(crate) fn choice_at_screen(screen: POINT) -> Option<DropAction> {
 unsafe fn ensure_window(owner: HWND) -> Option<HWND> {
     if let Some(h) = window_hwnd() { return Some(h); }
     let inst = GetModuleHandleW(ptr::null());
-    let class = w("RxFenceDropChoice");
+    let class = w("NovaFenceDropChoice");
     let wc = WNDCLASSW { lpfnWndProc: Some(choice_proc), hInstance: inst, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
     RegisterClassW(&wc);
     let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, owner, ptr::null_mut(), inst, ptr::null());
@@ -259,7 +259,7 @@ unsafe fn paint_window(h: HWND) {
         let hot = enabled && s.hot == Some(a);
         let fill = if hot { c.accent } else if enabled { c.tab_active } else { c.tab };
         surf.fill_round(r, desk_icons::argb(255, fill), sc(6));
-        let ink = if hot { 0xFFFFFF } else if enabled { c.text } else { c.dim };
+        let ink = if hot { style::on_accent() } else if enabled { c.text } else { c.dim };
         text_at(&mut surf, a.label(), r, ink, false);
     }
     surf.premultiply();

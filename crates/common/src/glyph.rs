@@ -19,11 +19,13 @@ static READY: LazyLock<bool> = LazyLock::new(|| unsafe {
 /// and high, or an even one: a line one pixel wide has no middle in an even one. It is kept for as long as the thread is there.
 struct Shape {
     path: *mut GpPath,
+    /// Of Nova's own icons: the lines with their width, and what has the highlight colour.
+    own: Option<(*mut GpPath, f32, *mut GpPath)>,
     odd: (bool, bool),
 }
 
 /// How sharp the shape is with its middle at these parts of a pixel: full pixels count for more than two half ones.
-unsafe fn sharpness(path: *mut GpPath, size: i32, x: f32, y: f32) -> f32 {
+unsafe fn sharpness(shape: &Shape, size: i32, x: f32, y: f32) -> f32 {
     const PARGB32: i32 = 0x000E_200B;
     let side = 2 * size + 4;
     let mut px = vec![0u32; (side * side) as usize];
@@ -32,7 +34,7 @@ unsafe fn sharpness(path: *mut GpPath, size: i32, x: f32, y: f32) -> f32 {
         GdipCreateBitmapFromScan0(side, side, side * 4, PARGB32, px.as_mut_ptr().cast(), &mut bmp);
         GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g);
         GdipCreateSolidFill(0xFFFF_FFFF, &mut b);
-        fill(g, path, b, (side / 2) as f32 + x, (side / 2) as f32 + y);
+        fill(g, shape, 0xFFFF_FFFF, b, b, (side / 2) as f32 + x, (side / 2) as f32 + y);
         GdipDeleteBrush(b as *mut GpBrush);
         GdipDeleteGraphics(g);
         GdipDisposeImage(bmp as *mut GpImage);
@@ -40,12 +42,23 @@ unsafe fn sharpness(path: *mut GpPath, size: i32, x: f32, y: f32) -> f32 {
     px.iter().map(|p| ((p >> 24) as f32 / 255.0).powi(2)).sum()
 }
 
-unsafe fn fill(g: *mut GpGraphics, path: *mut GpPath, b: *mut GpSolidFill, x: f32, y: f32) {
+unsafe fn fill(g: *mut GpGraphics, shape: &Shape, argb: u32, b: *mut GpSolidFill, hi: *mut GpSolidFill, x: f32, y: f32) {
     unsafe {
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias8x8);
         GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
         GdipTranslateWorldTransform(g, x, y, MatrixOrderPrepend);
-        GdipFillPath(g, b as *mut GpBrush, path);
+        if let Some((_, _, accent)) = shape.own {
+            GdipFillPath(g, hi as *mut GpBrush, accent);
+        }
+        GdipFillPath(g, b as *mut GpBrush, shape.path);
+        if let Some((lines, width, _)) = shape.own {
+            let mut pen = ptr::null_mut();
+            GdipCreatePen1(argb, width, UnitPixel, &mut pen);
+            GdipSetPenLineCap197819(pen, LineCapRound, LineCapRound, DashCapRound);
+            GdipSetPenLineJoin(pen, LineJoinRound);
+            GdipDrawPath(g, pen, lines);
+            GdipDeletePen(pen);
+        }
     }
 }
 
@@ -85,8 +98,39 @@ unsafe fn outline(f: &LOGFONTW, c: u16, size: i32) -> Option<*mut GpPath> {
     }
 }
 
+/// One of Nova's own icons at this size, its middle at 0, 0.
+unsafe fn sign(c: u16, size: i32) -> Option<Shape> {
+    use smooth_shapes::icons::{self, Figure, GRID, Seg};
+    let icon = icons::icon(char::from_u32(c.into())?)?;
+    let k = size as f32 / GRID;
+    let width = icons::weight(size as f32);
+    let (cx, cy) = icon.ink(width).center_point();
+    let at = |p: icons::Point| ((p.0 - cx) * k, (p.1 - cy) * k);
+    let build = |figures: &[Figure]| unsafe {
+        let mut path = ptr::null_mut();
+        GdipCreatePath(FillModeWinding, &mut path);
+        for f in figures {
+            GdipStartPathFigure(path);
+            let mut a = at(f.from);
+            for s in &f.segs {
+                a = match *s {
+                    Seg::Line(p) => { let p = at(p); GdipAddPathLine(path, a.0, a.1, p.0, p.1); p }
+                    Seg::Curve(b, c, p) => { let (b, c, p) = (at(b), at(c), at(p)); GdipAddPathBezier(path, a.0, a.1, b.0, b.1, c.0, c.1, p.0, p.1); p }
+                };
+            }
+            if f.closed { GdipClosePathFigure(path); }
+        }
+        path
+    };
+    Some(Shape { path: build(&icon.solid), own: Some((build(&icon.lines), width * k, build(&icon.accent))), odd: (false, false) })
+}
+
 unsafe fn shape(f: &LOGFONTW, c: u16, size: i32) -> Option<Shape> {
     unsafe {
+        if let Some(mut own) = sign(c, size) {
+            own.odd = own.sharpest(size);
+            return Some(own);
+        }
         let path = outline(f, c, size)?;
         let mut b = RectF { X: 0.0, Y: 0.0, Width: 0.0, Height: 0.0 };
         // first into straight pieces: the points that only pull at a curve lie outside of it
@@ -98,14 +142,9 @@ unsafe fn shape(f: &LOGFONTW, c: u16, size: i32) -> Option<Shape> {
         GdipCreateMatrix2(1.0, 0.0, 0.0, 1.0, -(b.X + b.Width / 2.0), -(b.Y + b.Height / 2.0), &mut to);
         GdipTransformPath(path, to);
         GdipDeleteMatrix(to);
-        let mut best = (sharpness(path, size, 0.0, 0.0) * 1.03, (false, false));
-        for odd in [(true, true), (true, false), (false, true)] {
-            let s = sharpness(path, size, if odd.0 { 0.5 } else { 0.0 }, if odd.1 { 0.5 } else { 0.0 });
-            if s > best.0 {
-                best = (s, odd);
-            }
-        }
-        Some(Shape { path, odd: best.1 })
+        let mut s = Shape { path, own: None, odd: (false, false) };
+        s.odd = s.sharpest(size);
+        Some(s)
     }
 }
 
@@ -119,6 +158,16 @@ pub unsafe fn fit(dc: HDC, s: &str, r: RECT) -> RECT {
 }
 
 impl Shape {
+    fn sharpest(&self, size: i32) -> (bool, bool) {
+        let mut best = (unsafe { sharpness(self, size, 0.0, 0.0) } * 1.03, (false, false));
+        for odd in [(true, true), (true, false), (false, true)] {
+            let s = unsafe { sharpness(self, size, if odd.0 { 0.5 } else { 0.0 }, if odd.1 { 0.5 } else { 0.0 }) };
+            if s > best.0 {
+                best = (s, odd);
+            }
+        }
+        best.1
+    }
     fn fit(&self, r: RECT) -> RECT {
         let less = |long: i32, odd: bool| (long > 1 && (long % 2 != 0) != odd) as i32;
         RECT { right: r.right - less(r.right - r.left, self.odd.0), bottom: r.bottom - less(r.bottom - r.top, self.odd.1), ..r }
@@ -138,15 +187,69 @@ pub unsafe fn centred(dc: HDC, s: &str, r: RECT, c: COLORREF) -> bool {
             if GdipCreateFromHDC(dc, &mut g) != 0 {
                 return false;
             }
-            let mut b = ptr::null_mut();
-            GdipCreateSolidFill(0xFF00_0000 | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF), &mut b);
-            fill(g, shape.path, b, (r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
+            let (mut b, mut hi, pal) = (ptr::null_mut(), ptr::null_mut(), crate::style::pal());
+            GdipCreateSolidFill(argb(c), &mut b);
+            GdipCreateSolidFill(argb(if c == pal.text { pal.accent } else { c }), &mut hi);
+            fill(g, shape, argb(c), b, hi, (r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
             GdipDeleteBrush(b as *mut GpBrush);
+            GdipDeleteBrush(hi as *mut GpBrush);
             GdipDeleteGraphics(g);
             true
         })
     }
     .unwrap_or(false)
+}
+
+/// One of Nova's own icons at a size and with its middle at a point. False: there is none for this sign.
+///
+/// # Safety
+/// `dc` must be a device context.
+pub unsafe fn sign_on(dc: HDC, c: char, size: i32, at: (f32, f32), ink: COLORREF, accent: COLORREF) -> bool {
+    unsafe {
+        let mut g = ptr::null_mut();
+        if !*READY || GdipCreateFromHDC(dc, &mut g) != 0 {
+            return false;
+        }
+        let done = paint(g, c, size, at, ink, accent);
+        GdipDeleteGraphics(g);
+        done
+    }
+}
+
+/// The same as premultiplied pixels, `size` by `size`.
+pub fn sign_pixels(c: char, size: i32, ink: COLORREF, accent: COLORREF) -> Option<Box<[u32]>> {
+    const PARGB32: i32 = 0x000E_200B;
+    let mut px = vec![0u32; (size * size) as usize].into_boxed_slice();
+    unsafe {
+        let (mut bmp, mut g) = (ptr::null_mut(), ptr::null_mut());
+        if !*READY || GdipCreateBitmapFromScan0(size, size, size * 4, PARGB32, px.as_mut_ptr().cast(), &mut bmp) != 0 {
+            return None;
+        }
+        GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g);
+        let done = paint(g, c, size, (size as f32 / 2.0, size as f32 / 2.0), ink, accent);
+        GdipDeleteGraphics(g);
+        GdipDisposeImage(bmp as *mut GpImage);
+        done.then_some(px)
+    }
+}
+
+fn argb(c: COLORREF) -> u32 {
+    0xFF00_0000 | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF)
+}
+
+unsafe fn paint(g: *mut GpGraphics, c: char, size: i32, at: (f32, f32), ink: COLORREF, accent: COLORREF) -> bool {
+    let Some(c) = u16::try_from(c as u32).ok() else { return false };
+    SHAPES.with_borrow_mut(|all| unsafe {
+        // under a size of its own: letters of the font are kept in the same list
+        let Some(shape) = all.entry((c, -size)).or_insert_with(|| sign(c, size)) else { return false };
+        let (mut b, mut hi) = (ptr::null_mut(), ptr::null_mut());
+        GdipCreateSolidFill(argb(ink), &mut b);
+        GdipCreateSolidFill(argb(accent), &mut hi);
+        fill(g, shape, argb(ink), b, hi, at.0, at.1);
+        GdipDeleteBrush(b as *mut GpBrush);
+        GdipDeleteBrush(hi as *mut GpBrush);
+        true
+    })
 }
 
 unsafe fn with<T>(dc: HDC, s: &str, then: impl FnOnce(&Shape) -> T) -> Option<T> {

@@ -18,7 +18,7 @@ use player::Player;
 use smooth_shapes::geom::{Rect, rect};
 use stage::Stage;
 
-const CLASS: &str = "RxLook";
+const CLASS: &str = "NovaLook";
 const DISMISS_DOC: u32 = WM_APP + 83;
 const LOADED: u32 = WM_APP + 71;
 const GONE: usize = 4;

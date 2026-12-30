@@ -21,7 +21,7 @@ fn now_ms() -> u64 {
 }
 
 pub fn file() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WINRUST_SHORTCUTS") {
+    if let Some(p) = std::env::var_os("NOVA_SHORTCUTS") {
         return Some(p.into());
     }
     let base = crate::home::roaming().map(PathBuf::from).unwrap_or_else(|| PathBuf::from(crate::launch::program_data_dir()));
@@ -29,7 +29,7 @@ pub fn file() -> Option<PathBuf> {
 }
 
 fn legacy_launcher_file() -> Option<PathBuf> {
-    if std::env::var_os("WINRUST_SHORTCUTS").is_some() {
+    if std::env::var_os("NOVA_SHORTCUTS").is_some() {
         return None;
     }
     crate::home::roaming().map(|p| PathBuf::from(p).join("launcher-hotkey.txt"))
@@ -116,7 +116,7 @@ pub fn msg() -> u32 {
     static M: AtomicU32 = AtomicU32::new(0);
     match M.load(Relaxed) {
         0 => {
-            let n: Vec<u16> = "WinRustShortcutsChanged\0".encode_utf16().collect();
+            let n: Vec<u16> = "NovaShortcutsChanged\0".encode_utf16().collect();
             let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
             M.store(m, Relaxed);
             m
@@ -166,7 +166,7 @@ impl Drop for SaveLock {
 }
 
 fn lock_save() -> Result<SaveLock, String> {
-    let name: Vec<u16> = "Local\\WinRust-ShortcutsSave\0".encode_utf16().collect();
+    let name: Vec<u16> = "Local\\Nova-ShortcutsSave\0".encode_utf16().collect();
     let h = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if h.is_null() {
         return Err("shortcuts save lock: CreateMutexW failed".into());

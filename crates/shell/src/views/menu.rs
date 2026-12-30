@@ -107,11 +107,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let mut v = vec![];
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                i(g::APPS, tr("Bar settings"), Act::Open(What::Settings(Page::Bar))),
                 None,
             ]);
             v.extend(crate::tools::TOOLS[..crate::tools::IN_MENU].iter().map(|t| i(t.glyph, tr(t.name), Act::Run(t.line.into(), false))));
-            v.extend([None, i(g::FOLDER, tr("Files"), Act::Files), i(g::SPEED, tr("Task Manager"), Act::Tasks)]);
+            v.extend([None, i(g::FOLDER, tr("Files"), Act::Files), i(g::TASKS, tr("Task Manager"), Act::Run("taskmgr.exe".into(), false))]);
             if !st.permanent.active {
                 v.push(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer));
             }
@@ -131,14 +131,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
-        Menu::Power => vec![
-            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
-            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
-            i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
-            None,
-            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
-            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
-        ],
+        Menu::Power => {
+            let mut v: Vec<_> = super::power::choices().into_iter().map(|(glyph, name, what)| i(glyph, name, Act::Session(what))).collect();
+            v.insert(3, None);
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![];
@@ -208,7 +205,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         let col = if i.bad { c.bad } else { c.text };
         let place = q.cut_left(16.0);
         if i.glyph != NONE {
-            ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
+            ui.p.icon(i.glyph, place, 16.0, if i.bad { c.bad } else { c.dim });
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);

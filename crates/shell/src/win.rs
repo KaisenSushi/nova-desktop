@@ -128,25 +128,17 @@ pub fn text_cursor(on: bool) {
 }
 
 fn key_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("SmoothShellKey")) }
+    unsafe { RegisterWindowMessageW(w!("NovaShellKey")) }
 }
 /// The helper that hears keys over programs that run as administrator. Ends with the shell.
 pub fn keys_above() {
+    crate::permanent::give_taskmgr();
     if let Ok(h) = unsafe { FindWindowW(HOST, &home()) } {
-        smooth_platform::keys::above(id(h), key_message(), |bar| crate::instead::keep(h, bar));
+        smooth_platform::keys::above(id(h), key_message());
     }
 }
-/// The window of the running shell.
-pub fn running() -> Option<HWND> {
-    unsafe { FindWindowW(HOST, &home()).or_else(|_| FindWindowW(HOST, None)) }.ok()
-}
-/// As if the key had been pressed.
-pub fn press(host: HWND, key: smooth_platform::keys::Key) -> bool {
-    let (a, b) = key.pack();
-    unsafe { PostMessageW(Some(host), key_message(), WPARAM(a), LPARAM(b)) }.is_ok()
-}
 fn call_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
+    unsafe { RegisterWindowMessageW(w!("NovaShellCall")) }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -317,10 +309,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-pub const CLASS: PCWSTR = w!("SmoothShell");
-const HOST: PCWSTR = w!("SmoothShellHost");
+pub const CLASS: PCWSTR = w!("NovaShell");
+const HOST: PCWSTR = w!("NovaShellHost");
 
-const FROST: PCWSTR = w!("SmoothPanelFrost");
+const FROST: PCWSTR = w!("NovaPanelFrost");
 pub struct Frost(pub isize, std::cell::Cell<[i32; 3]>);
 
 // Test pixel centres against the same circular arc as the composition mask.
@@ -365,6 +357,10 @@ impl Frost {
             SetWindowPos(win, Some(hwnd(show)), x,y,w,h,SWP_SHOWWINDOW | SWP_NOACTIVATE)?;
             Ok(guard)
         }
+    }
+    /// Right below `show` again, above whatever was put there.
+    pub fn front(&self, show: isize) {
+        put_below(self.0, show);
     }
     pub fn place(&self, show: isize, [x,y,w,h,r]: [i32;5], moving: bool) -> Result<()> {
         unsafe {
@@ -467,6 +463,25 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
         Ok((id(show), id(input)))
+    }
+}
+
+/// A window below `above` that covers the same screen. It shows things and lets every click through.
+pub fn below(above: isize, x: i32, y: i32, w: i32, h: i32) -> Result<isize> {
+    unsafe {
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let win = CreateWindowExW(style, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
+        let _ = SetLayeredWindowAttributes(win, COLORREF(0), 255, LWA_ALPHA);
+        // See `pair`.
+        let _ = SetPropW(win, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+        let _ = SetWindowPos(win, Some(hwnd(above)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Ok(id(win))
+    }
+}
+/// Right below another one again, wherever that is now.
+pub fn put_below(win: isize, above: isize) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(win), Some(hwnd(above)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -631,12 +646,9 @@ pub fn up() -> bool {
 pub fn ready(host: isize) {
     let _ = unsafe { SetPropW(hwnd(host), READY, Some(HANDLE(1 as _))) };
 }
-const READY: PCWSTR = w!("SmoothReady");
+const READY: PCWSTR = w!("NovaReady");
 
 /// Send a request to the instance that is already running.
-pub fn there() -> bool {
-    unsafe { FindWindowW(HOST, &home()) }.is_ok()
-}
 pub fn call(c: Call) -> Option<u32> {
     unsafe {
         let h = FindWindowW(HOST, &home()).ok()?;

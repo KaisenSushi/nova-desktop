@@ -5,7 +5,7 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::color::{rgb, Color};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
@@ -39,9 +39,38 @@ pub fn run(args: &[String]) -> Result<()> {
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
         if name=="snip" {
-            let (w,h)=((368.*scale).round() as u32,(76.*scale).round() as u32);
+            let (w,h)=((543.*scale).round() as u32,(76.*scale).round() as u32);
             let bgra=gfx.offscreen(w,h,scale,|p|crate::snip::draw(p,&st.pal,None,0.,if has("hover") { 1 } else { 0 }))?;
             return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png",String::as_str)),&Pixels{w,h,bgra});
+        }
+        if name == "draw-live" {
+            // The window itself, for tests on a desktop of its own.
+            let (Some(p), Some(m)) = (val("picture").and_then(|p| os::image::load(p, 0).ok()), os::util::monitors().into_iter().next()) else { return Ok(()) };
+            if let Some(r) = crate::draw::prepare(&gfx, &st.pal, &m) {
+                r.open(p.w as usize, p.h as usize, p.bgra);
+            }
+            return Ok(());
+        }
+        if name == "draw" {
+            let (w, h) = crate::draw::sample_size();
+            let (w, h) = ((w * scale) as u32, (h * scale) as u32);
+            let bgra = gfx.offscreen(w, h, scale, |p| crate::draw::sample(p, &st.pal))?;
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", String::as_str)), &Pixels { w, h, bgra });
+        }
+        if name == "icons" {
+            // All of Nova's own, large and as small as they get.
+            let all: Vec<char> = ('\u{E000}'..='\u{F8FF}').chain('\u{F0001}'..='\u{F0010}').filter(|c| smooth_core::icons::icon(*c).is_some()).collect();
+            let (w, h) = ((14.0 * 76.0 * scale) as u32, (all.len().div_ceil(14) as f32 * 62.0 * scale) as u32);
+            let bgra = gfx.offscreen(w, h, scale, |p| {
+                p.fill(smooth_core::rect(0.0, 0.0, 2000.0, 2000.0), 0.0, st.pal.solid);
+                p.highlight(st.pal.text, st.pal.accent);
+                for (i, c) in all.iter().enumerate() {
+                    let r = smooth_core::rect((i % 14) as f32 * 76.0, (i / 14) as f32 * 62.0, 76.0, 62.0);
+                    p.icon(*c, smooth_core::rect(r.x + 6.0, r.y + 11.0, 40.0, 40.0), 40.0, st.pal.text);
+                    p.icon(*c, smooth_core::rect(r.x + 54.0, r.y + 23.0, 16.0, 16.0), 16.0, st.pal.text);
+                }
+            })?;
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", String::as_str)), &Pixels { w, h, bgra });
         }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -70,7 +99,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, name == "bar-joined")?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -85,11 +114,44 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// Programs in the notification area, some of them pinned.
+fn tray(st: &mut State, pins: usize) {
+    for (id, label) in [
+        ("Microsoft.Windows.Explorer", "Explorer"),
+        (r"C:\Windows\System32\notepad.exe", "Notepad"),
+        (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
+        ("MSEdge", "Microsoft Edge"),
+        (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
+        (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
+    ] {
+        let Some(p) = crate::icons::load(id, None) else { continue };
+        let i = st.tray.len();
+        st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
+        let mut icon = os::tray::Icon::default();
+        icon.tip = label.into();
+        icon.pin_key = id.into();
+        icon.image = Some(Arc::new(p));
+        st.tray.push(icon);
+        if matches!(i, 0 | 2 | 3) && st.cfg.bar.tray_pins.len() < pins {
+            st.cfg.bar.toggle_tray_pin(id);
+        }
+    }
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
-        "bar" => return Some(vec![]),
+        // As it comes, or with everything there is on it.
+        "bar" | "bar-joined" => {
+            st.cfg.bar = smooth_core::config::Bar { tray_pins: std::mem::take(&mut st.cfg.bar.tray_pins), ..Default::default() };
+            tray(st, 1);
+            return Some(vec![]);
+        }
+        "bar-full" => {
+            tray(st, 3);
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "home-exact" => {
             (st.timer, st.timer_exact) = (None, true);
@@ -146,6 +208,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "switcher" => What::Switcher,
+        "power-screen" => What::Power,
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
@@ -158,29 +221,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "quick" => What::Quick(Quick::Main),
         "quick-display" => { st.screens.clear(); What::Quick(Quick::Main) },
         "tray-quick" | "tray-pins" | "tray-bar" => {
-            for (id, label) in [
-                ("Microsoft.Windows.Explorer", "Explorer"),
-                (r"C:\Windows\System32\notepad.exe", "Notepad"),
-                (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
-                ("MSEdge", "Microsoft Edge"),
-                (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
-                (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
-            ] {
-                let Some(p) = crate::icons::load(id, None) else { continue };
-                let i = st.tray.len();
-                st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
-                let mut icon = os::tray::Icon::default();
-                icon.tip = label.into();
-                icon.pin_key = id.into();
-                icon.image = Some(Arc::new(p));
-                st.tray.push(icon);
-                if matches!(i, 0 | 2 | 3) {
-                    st.cfg.bar.toggle_tray_pin(id);
-                }
-            }
+            tray(st, 3);
             match name {
                 "tray-bar" => {
-                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github));
+                    for i in [Island::Wallpaper, Island::Github] {
+                        st.cfg.bar.remove(i);
+                    }
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     st.code = None;
                     return Some(vec![]);
@@ -216,9 +262,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
-        "welcome0" => What::Welcome(0),
-        "welcome1" => What::Welcome(1),
-        "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", "permanent")) => {
                 st.permanent = crate::state::Permanent { on: true, ..Default::default() };
@@ -331,7 +374,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
-            layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
+            layout::islands(&st, sh, &mut ctx, false).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
             let s = views::size(&st, sh, ctx, &list[0]);
             vec![(list[0].clone(), rect(0.0, 0.0, s.0, s.1))]
@@ -373,7 +416,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -399,6 +442,14 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         p.fill(rect(r.x - g, r.y - g + 2.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.011 } else { 0.005 }));
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+    if let Some(shine) = st.pal.shine {
+        for i in 1..12 {
+            let i = i as f32;
+            p.stroke(r.inset(i, i), radius - i, 1.0, Color::WHITE.alpha(0.2 * (1.0 - i / 12.0).powi(3)));
+        }
+        p.stroke(r, radius, 1.0, shine.alpha(shine.a * 0.5));
+        return;
+    }
     p.stroke(r, radius, 1.0, st.pal.rim);
 }
 
@@ -410,7 +461,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
-            p.stroke(r, q, 2.0, st.pal.accent);
+            if matches!(w, What::Switcher) { p.stroke(r, q, 2.0, st.pal.accent) } else { p.fill(r, q, st.pal.track) }
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
@@ -437,7 +488,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 views::body(&mut ui, w);
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
-                    p.stroke(r, q, 2.0, st.pal.accent);
+                    if matches!(w, What::Switcher) { p.stroke(r, q, 2.0, st.pal.accent) } else { p.fill(r, q, st.pal.track) }
                 }
                 if let Some(c) = o.caret {
                     p.fill(c, 0.8, st.pal.accent);
@@ -448,7 +499,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, joined: bool) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
@@ -466,17 +517,27 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
+                let all = layout::islands(st, sh, &mut ctx, joined);
+                let down = |r: Rect| r.offset(0.0, h - ctx.h);
+                for (_, r) in layout::plates(st, &all) {
+                    if joined {
+                        p.fill(down(layout::strip(st, ctx)), 0.0, st.pal.solid);
+                    } else {
+                        glass(p, st, down(r), st.cfg.bar.corners.into());
+                    }
+                }
                 for (i, r) in all {
-                    let r = r.offset(0.0, h - ctx.h);
+                    let r = down(r);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r));
+                    if i == Island::Pill {
+                        glass(p, st, r, views::radius(st, &what, r));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r));
+                glass(p, st, r, views::radius(st, x, r));
                 view(p, st, ctx, x, r);
             }
         }
@@ -488,7 +549,10 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk, Island::ShowDesktop];
+    cfg.bar.left = vec![Island::Tray, Island::Pill, Island::Wallpaper, Island::Github];
+    cfg.bar.right = vec![Island::Cpu, Island::Gpu, Island::Memory, Island::Disk, Island::Status, Island::ShowDesktop];
+    cfg.bar.shows = smooth_core::config::Shows::Everything;
+    cfg.home = smooth_core::config::Home { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 };
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -502,13 +566,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     if let (None, Some(a)) = (&picture, accent) {
         st.accent = a;
-        st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
+        st.cfg.bar.remove(Island::Wallpaper);
     }
     if let Some(mut p) = picture {
         match accent {
             Some(a) => {
                 st.accent = a;
-                st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
+                st.cfg.bar.remove(Island::Wallpaper);
             }
             None => {
                 st.accent = smooth_core::color::accent(&p.rgba()).unwrap_or(st.accent);
@@ -517,7 +581,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
-    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.cfg.look.theme = if dark { smooth_core::config::Theme::Dark } else { smooth_core::config::Theme::Light };
+    st.pal = st.cfg.look.palette((dark, None), st.accent);
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),
@@ -612,7 +677,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
+    st.stats = os::stats::Stats { cpu: 0.41, gpu: 0.23, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
@@ -682,7 +747,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall welcome0 welcome1 welcome2 pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

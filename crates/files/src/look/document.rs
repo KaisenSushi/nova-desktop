@@ -59,7 +59,7 @@ impl Drop for Viewer {
 
 impl Viewer {
     pub(super) fn start(parent: windows_sys::Win32::Foundation::HWND, path: &Path, r: super::Rect) -> Option<Self> {
-        let folder = std::path::PathBuf::from(winrust_common::home::local()?).join("SmoothPreview");
+        let folder = std::path::PathBuf::from(winrust_common::home::local()?).join("NovaPreview");
         let parent = HWND(parent);
         let path = path.to_owned();
         let viewer = Self(Rc::default());

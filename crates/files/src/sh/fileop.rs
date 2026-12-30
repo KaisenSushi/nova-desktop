@@ -296,7 +296,7 @@ pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILE
             Err(e) => (Outcome::Failed(e.to_string()), None),
         };
     }
-    if winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "SkipExtensionWarning").unwrap_or(0) != 0
+    if winrust_common::reg::get_dword(r"HKCU\Software\Nova Desktop\Enhancements", "SkipExtensionWarning").unwrap_or(0) != 0
         && extension::change_extension(from, new) {
         return (Outcome::Done, Some(new.to_string()));
     }

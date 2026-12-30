@@ -5,17 +5,18 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{DiskShows, Island};
+use smooth_core::config::{DiskShows, Island, Shows};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
-pub const PILL_H: f32 = 46.0;
+/// The greeting is as high as the blocks.
+pub const PILL_H: f32 = H;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+pub const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -92,6 +93,7 @@ fn detail(st: &State, i: Island) -> String {
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
+        Island::Gpu => percent(s.gpu),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -137,10 +139,13 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Idle => (words(st), Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        // Its details are in the Task Manager.
+        Island::Gpu => Some((tr("Graphics card").into(), Act::Run("taskmgr.exe".into(), false))),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Github => w("GitHub"),
@@ -233,13 +238,13 @@ fn room_for_tray(st: &State, ctx: Ctx) -> (Vec<usize>, usize) {
             (icon.image.is_some() && !icon.of_windows() && !pinned.contains(&i)).then_some(i)
         }));
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let slots = ((ctx.w * 0.3 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     (pins, visible)
 }
 /// The icons that are to be seen on the bar itself.
 pub(super) fn tray_on_bar(st: &State, ctx: Ctx) -> Vec<usize> {
-    if !st.cfg.bar.order.contains(&Island::Tray) {
+    if !st.cfg.bar.has(Island::Tray) {
         return vec![];
     }
     let (mut pins, visible) = room_for_tray(st, ctx);
@@ -300,16 +305,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
+                    f.icon(g::MIC, 15.0, c.warn);
                     f.gap(7.0);
                 }
                 if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
+                    f.icon(g::CAMERA, 15.0, c.good);
                     f.gap(7.0);
                 }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
+                f.icon(net_glyph(st), 16.0, if st.net.online { c.text } else { c.dim });
                 f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                f.icon(volume_glyph(st), 16.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
@@ -339,14 +344,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
-        Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
+        Island::Cpu | Island::Gpu => {
+            let (glyph, v, past) = if i == Island::Cpu { (g::CPU, st.stats.cpu, &st.cpu) } else { (g::GPU, st.stats.gpu, &st.gpu) };
+            f.icon(glyph, 16.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             f.gap(8.0);
             f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+                let mut h: Vec<f32> = past.iter().copied().collect();
                 while h.len() < 30 {
                     h.insert(0, 0.0);
                 }
@@ -405,9 +410,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
                 let r = r.inset(0.0, 5.0);
+                let q = (f32::from(st.cfg.bar.corners) - 3.0).max(0.0).min(r.h / 2.0);
                 match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, q, 1.0),
+                    None => ui.p.fill(r, q, c.track),
                 }
             });
             f.gap(5.0);
@@ -436,7 +442,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let start = |f: &mut Flow| {
         f.add(SLOT, |ui, r| {
             let a = r.center(36.0, 32.0);
-            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+            let draw = st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark(st.cfg.bar.mark), |b| Drawn::Icon(b, 1.0));
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, magnify: true });
             let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::Power));
             s.glow = None;
@@ -460,20 +467,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
-                None => Drawn::Letter(name),
+            let own = st.cfg.bar.icons.get(&t.id);
+            let draw = match own.is_none().then(|| st.sign(&t.id)).flatten() {
+                Some(g) => Drawn::Sign(g),
+                None => ui.st.icon(own.unwrap_or(&t.id)).map_or(Drawn::Letter(name), |b| Drawn::Icon(b, 1.0)),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
-                };
+                let w = if on { 20.0 } else { 9.0 };
                 let col = if alert {
                     c.warn
                 } else if on {
@@ -481,7 +482,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 5.5, w, 2.5), draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
@@ -511,14 +512,21 @@ pub fn greeting(st: &State) -> String {
     let hello = match minutes(st.now) / 60 {
         5..=11 => tr("Good morning"),
         12..=17 => tr("Good afternoon"),
-        18..=22 => tr("Good evening"),
-        _ => tr("Good night"),
+        _ => tr("Good evening"),
     };
     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
     if name.is_empty() {
         hello.into()
     } else {
         format!("{hello}, {name}")
+    }
+}
+/// What the greeting on the bar says while there is nothing else: that, or words of one's own.
+fn words(st: &State) -> String {
+    if st.cfg.bar.shows == Shows::Text {
+        st.cfg.bar.text.trim().into()
+    } else {
+        greeting(st)
     }
 }
 /// The colour of the album cover, if that is wanted and there is one.
@@ -536,11 +544,14 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        Pill::Nothing => {}
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy() + 1.0, 3.5, c.accent));
             f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
+            let hello = words(st);
+            let w = f.sh.measure(&hello, 13.5, 600, None).0.min(420.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(&hello, r, 13.5, 600, c.text));
             f.gap(20.0);
         }
         Pill::Agents => {
@@ -636,7 +647,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
+                None if n.app == smooth_core::APP => logo(ui.p, r.center(26.0, 26.0), c.text),
                 None => ui.p.icon(g::BELL, r, 20.0, c.dim),
             });
             f.gap(13.0);

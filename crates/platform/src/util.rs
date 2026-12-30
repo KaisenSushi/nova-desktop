@@ -35,9 +35,9 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth Desktop`, or `SMOOTH_HOME` for tests and portable use.
+/// `%LOCALAPPDATA%\Nova Desktop`, or `NOVA_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
+    if let Some(p) = std::env::var_os("NOVA_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -95,6 +95,31 @@ pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
         }
     }
     out
+}
+/// All values of a key: their names and what is in them.
+pub fn reg_values(root: HKEY, path: &str) -> Vec<(String, Vec<u8>)> {
+    let mut v = vec![];
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut key).is_err() {
+            return v;
+        }
+        for i in 0.. {
+            let (mut name, mut n) = ([0u16; 1024], 1024);
+            let (mut data, mut size) = (vec![0u8; 4096], 4096);
+            let r = RegEnumValueW(key, i, Some(PWSTR(name.as_mut_ptr())), &mut n, None, None, Some(data.as_mut_ptr()), Some(&mut size));
+            if r == ERROR_MORE_DATA {
+                continue;
+            }
+            if r.is_err() {
+                break;
+            }
+            data.truncate(size as usize);
+            v.push((String::from_utf16_lossy(&name[..n as usize]), data));
+        }
+        let _ = RegCloseKey(key);
+    }
+    v
 }
 pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
     let b = reg_bytes(root, path, name)?;
@@ -273,7 +298,8 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 pub fn run_in(target: &str, args: &str, admin: bool, dir: &str) -> bool {
     unsafe {
         let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
-        r.0 as isize > 32
+        // Whoever said no when Windows asked knows that nothing was started.
+        r.0 as isize > 32 || GetLastError() == ERROR_CANCELLED
     }
 }
 /// Open a file with the program that changes such files.
@@ -396,6 +422,19 @@ pub mod session {
         unsafe {
             let _ = ExitWindowsEx(EWX_REBOOT | EWX_RESTARTAPPS, SHTDN_REASON_FLAG_PLANNED);
         }
+    }
+    /// Can Windows take us there? Only where it was started by UEFI.
+    pub fn has_firmware() -> bool {
+        use windows::Win32::System::SystemInformation::*;
+        static IS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| unsafe {
+            let mut t = FirmwareTypeUnknown;
+            GetFirmwareType(&mut t).is_ok() && t == FirmwareTypeUefi
+        });
+        *IS
+    }
+    /// Windows asks for an administrator. Now and then it only finds the way there at the second attempt.
+    pub fn firmware() {
+        super::run("cmd.exe", "/d /c shutdown /r /fw /t 0 || shutdown /r /fw /t 0", true);
     }
     pub fn shut_down() {
         let _ = allow();

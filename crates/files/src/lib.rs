@@ -45,7 +45,7 @@ mod ui; // the look: palette, painted tabs / toolbar / address pill / status lin
 mod pins; mod jump_list; mod labels; // jump_list: the pins in the taskbar's menu (#3238); labels: colour labels of folders, the "Favorites" of the left pane (#2191)
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
-mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
+mod signs; mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
 mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
@@ -121,9 +121,9 @@ pub fn run() {
         // Only the "open" verb of folders is ours: control.exe and explorer.exe <address> both come back here through it
         // (an endless control.exe <-> rust-explorer loop, flickering cursor). The "explore" verb still has Explorer's own
         // handler, so it shows the panel / Recycle Bin in a real Explorer window. The hop mark stops any loop that remains.
-        if env::var_os("RX_NS_HOP").is_none() {
+        if env::var_os("NOVA_NS_HOP").is_none() {
             let addr = if t.starts_with("::") { format!("shell:{t}") } else { t };
-            unsafe { env::set_var("RX_NS_HOP", "1") }; // inherited by whatever the shell starts from here
+            unsafe { env::set_var("NOVA_NS_HOP", "1") }; // inherited by whatever the shell starts from here
             let (f, v) = (w(&addr), w("explore"));
             let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
             sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -159,7 +159,7 @@ pub fn run() {
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
         let inst = GetModuleHandleW(ptr::null());
-        let cls = w("RustExplorer");
+        let cls = w("NovaExplorer");
         if desktop {
             // a Progman window of ours up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
             // (in permanent mode there is none to wait for)
@@ -168,21 +168,22 @@ pub fn run() {
         // desktop without a wallpaper file shows black, not window white
         // desktop: COLOR_BACKGROUND, the user's solid colour when there is no picture, never black (#108, #111)
         let bg = if desktop { windows_sys::Win32::Graphics::Gdi::GetSysColorBrush(1) as _ } else { windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(ui::pal().bg) };
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::proc), hInstance: inst, lpszClassName: w("RxChrome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("RxNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(details::proc), hInstance: inst, lpszClassName: w("RxDetails").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::proc), hInstance: inst, lpszClassName: w("NovaChrome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("NovaNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::home::proc), hInstance: inst, lpszClassName: w("NovaHome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(details::proc), hInstance: inst, lpszClassName: w("NovaDetails").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 120 as _), hbrBackground: bg, ..std::mem::zeroed() });
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);
             // the whole screen: it paints the wallpaper too; the icon list sits above the bar (desk_top / desk_bottom)
-            // class "Progman" like explorer's desktop, so Wallpaper Engine & co. find it; title "rs-desktop" tells it apart
+            // class "Progman" like explorer's desktop, so Wallpaper Engine & co. find it; title "nova-desktop-window" tells it apart
             // from explorer's ("Program Manager") for rs-shell
             let pm = w("Progman");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: pm.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 120 as _), hbrBackground: bg, ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::workerw_proc), hInstance: inst, lpszClassName: w("WorkerW").as_ptr(), ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::defview_proc), hInstance: inst, lpszClassName: w("SHELLDLL_DefView").as_ptr(), ..std::mem::zeroed() });
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
-            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
+            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("nova-desktop-window").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
         } else if on_desk {
@@ -263,7 +264,7 @@ pub fn run() {
                 let is_redo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerRedo).matches(mods, msg.wParam as u32);
                 if is_undo || is_redo {
                     let root = GetAncestor(msg.hwnd, GA_ROOT);
-                    let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) } else { ptr::null_mut() };
+                    let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("nova-desktop-window").as_ptr()) } else { ptr::null_mut() };
                     if !target.is_null() && root == target && IsWindowEnabled(target) != 0 && !focus_is_text_input(target) {
                         if msg.lParam & (1 << 30) == 0 {
                             if is_undo { undo_last(target); } else { redo_last(target); }

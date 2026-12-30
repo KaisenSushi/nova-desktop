@@ -65,10 +65,9 @@ pub(super) unsafe fn paint(h: HWND) {
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
-    // hairline between list and pane: thicker and lit in the accent while the grip is hovered or dragged (like the nav splitter)
+    // the splitter shows only where the pointer is on it, like that of the left pane
     let grip = ui::hover_amt(GRIP_KEY, GRIP_HOT.get() || dragging());
-    let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
-    ui::fill(dc, RECT { left: 0, top: 0, right: gw, bottom: cr.bottom }, ui::mix(pal().line, pal().accent, grip), 0);
+    if grip > 0.01 { ui::fill(dc, RECT { left: 0, top: 0, right: sc(2).max(2), bottom: cr.bottom }, ui::mix(pal().bg, pal().accent, grip), 0); }
 
     let info = snapshot();
     let mut geo = geo_for(h, cr, &info);
@@ -151,16 +150,13 @@ pub(super) unsafe fn paint(h: HWND) {
         ui::fill(dc, r, ui::mix(pal().line, pal().text, 0.3), sc(2));
     }
 
-    // the Properties button at the bottom: a bordered button, filled on hover, lit in the accent on click
+    // the Properties button at the bottom: a plain button, brighter on hover, lit in the accent on click
     let btn = geo.btn;
     SelectObject(dc, layout.fonts[2]);
     let on = HOVER.get() && info.can_props;
     let (t, p) = if info.can_props { (ui::hover_amt(PROP_KEY, on), ui::press_amt(PROP_KEY)) } else { (0.0, 0.0) };
-    let edge = if info.can_props { pal().line } else { ui::mix(pal().line, pal().bg, 0.4) };
-    ui::fill(dc, btn, ui::mix(edge, pal().text, 0.18 * t), sc(8));
-    let inner = RECT { left: btn.left + 1, top: btn.top + 1, right: btn.right - 1, bottom: btn.bottom - 1 };
     let base = if info.can_props { ui::mix(ui::mix(ui::pill(), pal().hover, t), pal().accent, 0.35 * p) } else { ui::mix(ui::pill(), pal().bg, 0.3) };
-    ui::fill(dc, inner, base, sc(7));
+    ui::fill_clear(dc, btn, base, sc(16));
     ui::text(dc, properties_label(), btn, if info.can_props { pal().text } else { ui::off() }, DT_CENTER);
     drop(layout);
 

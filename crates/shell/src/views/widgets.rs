@@ -18,21 +18,11 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (400.0, 376.0),
+        What::Weather => (400.0, 379.0),
         What::Windows(id) => {
-            let windows = st.windows_on(id, ctx.monitor);
-            let n = windows.len().max(1);
-            let mut width = 256.0;
-            if let [w] = windows.as_slice() {
-                let mut bounds = windows_sys::Win32::Foundation::RECT::default();
-                if !w.minimized && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(w.hwnd as _, &mut bounds) } != 0 {
-                    let aspect = (bounds.right - bounds.left) as f32 / (bounds.bottom - bounds.top).max(1) as f32;
-                    width = (42.0 + 128.0 * aspect).round().clamp(174.0, 256.0);
-                }
-            }
-            let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (if n == 1 { width } else { cols * 236.0 + 20.0 }, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+            let (w, h) = strip(st, ctx, id).size;
+            (w, (h + keys).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0 + 42.0),
@@ -270,7 +260,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
-        ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+        ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Home)));
         return;
     }
     let today = st.today();
@@ -361,7 +351,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
 
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
-    if !st.cfg.home.media || st.players.is_empty() {
+    if !(st.cfg.home.media || super::home::greets_with(st, smooth_core::config::Shows::Music)) || st.players.is_empty() {
         return None;
     }
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
@@ -373,7 +363,7 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
-    let list = st.windows_on(id, ui.ctx.monitor);
+    let list = st.previews(id, ui.ctx.monitor);
     let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
@@ -382,18 +372,95 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let rows = list.len().div_ceil(4).max(1);
-    let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0.min(area.w - 26.0), step - 6.0);
+    let row = strip(st, ui.ctx, id);
+    for (n, r) in &row.cards {
+        let w = list[*n];
         let on = w.hwnd == st.active;
         if on {
-            ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+            ui.p.fill(*r, 12.0, c.track);
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        ui.spot(*r, &w.title, 12.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+        preview(ui, w, *r, true, player);
+    }
+    if row.pages > 1 {
+        let (a, middle) = (ui.p.area(), row.size.1 / 2.0);
+        // The way on comes first, so that it keeps its place for the keyboard when the way back appears.
+        for (x, glyph, label, by, more) in [(a.right() - ARROW / 2.0, g::RIGHT, tr("More windows"), 1, row.page + 1 < row.pages), (a.x + ARROW / 2.0, g::LEFT, tr("Windows before"), -1, row.page > 0)] {
+            let b = rect(x - 14.0, middle - 14.0, 28.0, 28.0);
+            if more {
+                ui.icon_button(b, glyph, label, Act::MorePreviews(by));
+            } else {
+                ui.sign(glyph, b, 15.0, c.faint.alpha(0.2));
+            }
+        }
     }
 }
+
+/// The windows of an app next to each other, each in its own shape.
+pub struct Strip {
+    /// Which window, and where.
+    cards: Vec<(usize, Rect)>,
+    size: (f32, f32),
+    pub page: usize,
+    pub pages: usize,
+}
+const EDGE: f32 = 10.0;
+const GAP: f32 = 6.0;
+const ARROW: f32 = 34.0;
+/// Around the picture on a card: the name above it, and what is left free.
+const FRAME: (f32, f32) = (16.0, 42.0);
+/// How high a picture is, and how small it may get before there are several pages.
+const SHOT: f32 = 146.0;
+const LEAST: f32 = 0.6;
+
+/// As large as fits side by side; `shapes` is width by height of each window.
+fn arrange(shapes: &[f32], most: f32, page: usize) -> Strip {
+    let wide = |s: &f32, k: f32| (SHOT * k * s.clamp(0.7, 1.9)).max(112.0).round() + FRAME.0;
+    let all = |k: f32| shapes.iter().map(|s| wide(s, k)).sum::<f32>() + GAP * (shapes.len().max(1) - 1) as f32 + 2.0 * EDGE;
+    let k = (0..=16).map(|i| 1.0 - i as f32 * (1.0 - LEAST) / 16.0).find(|k| all(*k) <= most);
+    let high = (SHOT * k.unwrap_or(LEAST)).round() + FRAME.1;
+    // Whole cards on every page, as many as there is room for.
+    let mut pages: Vec<Vec<(usize, f32)>> = vec![vec![]];
+    let room = if k.is_some() { f32::INFINITY } else { most - 2.0 * (EDGE + ARROW) };
+    let mut used = 0.0;
+    for (n, s) in shapes.iter().enumerate() {
+        let w = wide(s, k.unwrap_or(LEAST));
+        if used + w > room && used > 0.0 {
+            pages.push(vec![]);
+            used = 0.0;
+        }
+        used += w + GAP;
+        pages.last_mut().unwrap().push((n, w));
+    }
+    // The last page is as full as the others, with some that were on the one before.
+    if let [.., before, last] = pages.as_mut_slice() {
+        let mut used: f32 = last.iter().map(|c| c.1 + GAP).sum();
+        for c in before.iter().rev() {
+            if used + c.1 > room {
+                break;
+            }
+            used += c.1 + GAP;
+            last.insert(0, *c);
+        }
+    }
+    let (count, page) = (pages.len(), page.min(pages.len() - 1));
+    let side = EDGE + if count > 1 { ARROW } else { 0.0 };
+    let width = |p: &Vec<(usize, f32)>| p.iter().map(|c| c.1 + GAP).sum::<f32>() - GAP;
+    // The panel keeps its size from page to page.
+    let widest = pages.iter().map(width).fold(0.0, f32::max);
+    let mut x = side + (widest - width(&pages[page])) / 2.0;
+    let cards = pages[page].iter().map(|(n, w)| {
+        let r = rect(x, EDGE, *w, high);
+        x += w + GAP;
+        (*n, r)
+    }).collect();
+    Strip { cards, size: (widest.max(112.0 + FRAME.0) + 2.0 * side, high + 2.0 * EDGE), page, pages: count }
+}
+pub fn strip(st: &State, ctx: Ctx, id: &str) -> Strip {
+    let shape = |w: &&Win| smooth_platform::wins::place(w.hwnd).map_or(1.6, |(r, _)| r.w.max(1.0) / r.h.max(1.0));
+    arrange(&st.previews(id, ctx.monitor).iter().map(shape).collect::<Vec<_>>(), ctx.w - 24.0, st.preview_page)
+}
+
 /// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
@@ -406,9 +473,10 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if shot.h <= 0.0 {
         return;
     }
-    if !w.minimized {
-        // Nothing behind it: that would show as grey strips beside a window of another shape.
-        ui.out.thumbs.push((w.hwnd, shot));
+    // Nothing behind it: that would show as grey strips beside a window of another shape. The window manager keeps the last
+    // picture of a minimized one as well.
+    ui.out.thumbs.push((w.hwnd, shot));
+    if !ui.st.blank.contains(&w.hwnd) {
         return;
     }
     ui.p.fill(shot, 9.0, ui.c.card);
@@ -451,6 +519,7 @@ mod tests {
 
     fn example() -> State {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.cfg.home.media = true;
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
@@ -497,6 +566,60 @@ mod tests {
         assert!(preview_player(&st, "Player").is_none());
         st.players[0].can_next = true;
         assert!(preview_player(&st, "Player").is_some());
+    }
+
+    #[test]
+    fn windows_stand_side_by_side_and_get_smaller_before_they_get_pages() {
+        let most = 1896.0;
+        for n in 1..40 {
+            for page in 0..8 {
+                let s = arrange(&(0..n).map(|i| [1.78, 0.6, 1.2, 3.0][i % 4]).collect::<Vec<_>>(), most, page);
+                assert!(s.size.0 <= most && s.size.1 <= SHOT + FRAME.1 + 2.0 * EDGE && s.page < s.pages, "{n}");
+                assert!(s.cards.iter().all(|c| c.1.y == EDGE && c.1.x >= EDGE && c.1.right() <= s.size.0 - EDGE + 0.5), "{n}: one row, inside");
+                assert!(s.cards.windows(2).all(|w| w[0].1.right() < w[1].1.x && w[0].0 + 1 == w[1].0));
+            }
+        }
+        let of = |n: usize| arrange(&vec![1.78; n], most, 0);
+        assert_eq!((of(1).cards[0].1.h, of(6).cards[0].1.h), (of(6).cards[0].1.h, SHOT + FRAME.1), "six of them are as large as one");
+        assert!(of(9).pages == 1 && of(9).cards[0].1.h < of(6).cards[0].1.h);
+        assert!(of(30).pages > 1);
+        // Every window is on a page, and none of them is nearly empty.
+        let pages = of(30).pages;
+        let seen: std::collections::BTreeSet<usize> = (0..pages).flat_map(|p| arrange(&[1.78; 30], most, p).cards.into_iter().map(|c| c.0)).collect();
+        assert_eq!(seen.len(), 30);
+        assert_eq!(arrange(&[1.78; 30], most, pages - 1).cards.len(), of(30).cards.len());
+        assert_eq!(arrange(&[1.78; 30], most, 99).page, pages - 1);
+        assert!(arrange(&[], most, 0).cards.is_empty());
+    }
+    #[test]
+    fn previews_keep_their_order() {
+        let mut st = example();
+        st.owner.insert(2, "Player".into());
+        st.wins.insert(0, Win { hwnd: 2, ..st.wins[0].clone() });
+        st.came = vec![1, 2];
+        assert_eq!(st.previews("Player", 1).iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1, 2], "though the second is in front");
+        assert_eq!(st.windows_on("Player", 1)[0].hwnd, 2);
+    }
+    #[test]
+    fn a_minimized_window_has_a_live_picture_too() {
+        // This is what was missing: only its icon was shown.
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let mut st = example();
+        st.owner.insert(2, "Player".into());
+        st.wins.push(Win { hwnd: 2, minimized: true, ..st.wins[0].clone() });
+        let ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
+        let what = What::Windows("Player".into());
+        let (w, h) = size(&st, ctx, &what);
+        let gfx = smooth_compose::Gfx::new().unwrap();
+        let mut shown = vec![];
+        gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| p.inner(rect(0.0, 0.0, w, h), |p| {
+            let mut ui = Ui::new(p, &st, ctx);
+            draw(&mut ui, &what);
+            shown = ui.out.thumbs.iter().map(|t| t.0).collect();
+        })).unwrap();
+        assert_eq!(shown, [1, 2]);
     }
 
     #[test]

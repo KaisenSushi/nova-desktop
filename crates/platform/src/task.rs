@@ -66,12 +66,12 @@ fn write(name: &str, exe: &str, how: How) -> Result<()> {
         let what = t.Actions()?.Create(TASK_ACTION_EXEC)?.cast::<IExecAction>()?;
         what.SetPath(&BSTR::from(exe))?;
         if let How::System(args) = how {
-            t.RegistrationInfo()?.SetDescription(&BSTR::from("Brings Windows Explorer back if Smooth Desktop is its shell and its file is gone or does not work."))?;
+            t.RegistrationInfo()?.SetDescription(&BSTR::from("Brings Windows Explorer back if Nova Desktop is its shell and its file is gone or does not work."))?;
             t.Principal()?.SetRunLevel(TASK_RUNLEVEL_HIGHEST)?;
             what.SetArguments(&BSTR::from(args))?;
             t.Triggers()?.Create(TASK_TRIGGER_LOGON)?;
         } else if let How::High(args) = how {
-            t.RegistrationInfo()?.SetDescription(&BSTR::from("Lets Smooth Desktop do what needs an administrator: answer its keys over their programs, or bring Windows Explorer back."))?;
+            t.RegistrationInfo()?.SetDescription(&BSTR::from("Lets Nova Desktop do what needs an administrator: answer its keys over their programs, or bring Windows Explorer back."))?;
             t.Principal()?.SetRunLevel(TASK_RUNLEVEL_HIGHEST)?;
             what.SetArguments(&BSTR::from(args))?;
         } else {
@@ -112,7 +112,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_task_comes_and_goes() {
-        let name = format!("Smooth test {}", std::process::id());
+        let name = format!("Nova test {}", std::process::id());
         assert!(!on(&name));
         // Never run: it is gone again before anyone signs in.
         add(&name, r"C:\Windows\System32\where.exe").unwrap();

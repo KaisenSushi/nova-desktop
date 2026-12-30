@@ -1,9 +1,11 @@
-//! Finding files through the index Windows already keeps. Nothing is indexed here.
+//! Finding files in the folders that are to be searched: in a list of their names, and through the index Windows keeps.
 use std::cmp::Reverse;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use smooth_core::search::Hidden;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::RwLock;
 use std::time::Duration;
 use windows::core::*;
 use windows::Storage::Search::*;
@@ -17,10 +19,48 @@ pub struct Hit {
     pub folder: bool,
 }
 
-/// Files and folders under the user's profile whose name contains every word of `query`.
-pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
-    let Some((home, names)) = home().zip(names(query)) else { return Ok(vec![]) };
-    find(&home, &names, max)
+static PLACES: RwLock<Vec<String>> = RwLock::new(vec![]);
+static HIDE: RwLock<Hidden> = RwLock::new(Hidden::none());
+
+/// The folders that are searched unless others are chosen.
+pub fn usual() -> Vec<String> {
+    use windows::Win32::UI::Shell::*;
+    [FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_Videos, FOLDERID_Music]
+        .iter().filter_map(crate::apps::known_dir).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+/// Where to search, and what not to find.
+pub fn configure(places: Vec<String>, hide: &[String]) {
+    // One inside of another is searched with it.
+    let all: Vec<String> = places.iter().map(|p| p.trim_end_matches('\\').to_string()).filter(|p| !p.is_empty()).collect();
+    let mut v: Vec<String> = all.iter().filter(|p| !all.iter().any(|q| q.len() < p.len() && inside(p, q))).cloned().collect();
+    v.sort();
+    v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    *PLACES.write().unwrap() = v;
+    *HIDE.write().unwrap() = Hidden::new(hide);
+}
+/// Is `path` the folder `dir`, or in it?
+fn inside(path: &str, dir: &str) -> bool {
+    path.get(..dir.len()).is_some_and(|p| p.eq_ignore_ascii_case(dir)) && path[dir.len()..].chars().next().is_none_or(|c| c == '\\')
+}
+/// A drive alone needs its backslash, or it is the folder last used on it.
+fn root(p: &str) -> String {
+    if p.ends_with(':') { format!("{p}\\") } else { p.into() }
+}
+
+/// Are files wanted, and are folders?
+pub type Wanted = (bool, bool);
+
+/// Files and folders in the places to search whose name contains every word of `query`.
+pub fn search(query: &str, max: usize, wanted: Wanted) -> Result<Vec<Hit>> {
+    let Some(names) = names(query) else { return Ok(vec![]) };
+    let mut out = vec![];
+    // Each by itself: the paths in the index may be written in the language of Windows.
+    for p in PLACES.read().unwrap().clone() {
+        if out.len() < max {
+            out.extend(find(&root(&p), &names, max - out.len(), wanted).unwrap_or_default());
+        }
+    }
+    Ok(out)
 }
 
 /// The path that was typed or pasted, also with the quotation marks of "Copy as path" and with `%APPDATA%`.
@@ -66,24 +106,29 @@ fn junk(name: &str) -> bool {
 
 /// Read the names again, in the background, if the file is older than ten minutes.
 pub fn warm() {
+    let places = PLACES.read().unwrap().clone();
     let age = std::fs::metadata(list_file()).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-    if age.is_some_and(|a| a < Duration::from_secs(600)) || READING.swap(true, SeqCst) {
+    let head = format!("!{}", places.join("|"));
+    let same = || std::fs::File::open(list_file()).ok().and_then(|f| BufReader::new(f).lines().next()?.ok()).is_some_and(|l| l == head);
+    if age.is_some_and(|a| a < Duration::from_secs(600)) && same() || READING.swap(true, SeqCst) {
         return;
     }
-    crate::util::thread("file names", || {
+    crate::util::thread("file names", move || {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         }
-        if let Some(h) = home() {
-            let (to, part) = (list_file(), list_file().with_extension("part"));
-            let written = std::fs::File::create(&part).and_then(|f| {
-                let mut w = BufWriter::new(f);
-                walk(Path::new(&h), &mut w)?;
-                w.flush()
-            });
-            if written.is_ok() {
-                let _ = std::fs::rename(&part, &to);
+        let (to, part) = (list_file(), list_file().with_extension("part"));
+        let written = std::fs::File::create(&part).and_then(|f| {
+            let mut w = BufWriter::new(f);
+            // Which places these are, see above.
+            writeln!(w, "{head}")?;
+            for p in &places {
+                walk(Path::new(&root(p)), &mut w)?;
             }
+            w.flush()
+        });
+        if written.is_ok() {
+            let _ = std::fs::rename(&part, &to);
         }
         READING.store(false, SeqCst);
     });
@@ -128,7 +173,7 @@ fn rank(name: &str, query: &str, words: &[String]) -> u8 {
         3
     }
 }
-fn pick(list: impl BufRead, query: &str, max: usize) -> Vec<Hit> {
+fn pick(list: impl BufRead, query: &str, max: usize, wanted: Wanted, places: &[String], hide: &Hidden) -> Vec<Hit> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return vec![];
@@ -136,6 +181,7 @@ fn pick(list: impl BufRead, query: &str, max: usize) -> Vec<Hit> {
     let query = words.join(" ");
     let (mut list, mut line, mut lower, mut dir) = (list, String::new(), String::new(), String::new());
     let mut found: Vec<((u8, Reverse<u64>), Hit)> = vec![];
+    let mut here = false;
     loop {
         line.clear();
         if !list.read_line(&mut line).is_ok_and(|n| n > 0) {
@@ -144,13 +190,21 @@ fn pick(list: impl BufRead, query: &str, max: usize) -> Vec<Hit> {
         let l = line.trim_end();
         if let Some(d) = l.strip_prefix('>') {
             dir.clear();
-            dir.push_str(d);
+            dir.push_str(d.trim_end_matches('\\'));
+            // The list may still be the one of places that were taken out.
+            here = places.iter().any(|p| inside(&dir, p));
             continue;
         }
-        let Some((head, name)) = l.split_once('\t') else { continue };
+        let Some((head, name)) = l.split_once('\t').filter(|_| here) else { continue };
+        if !(if head.starts_with('d') { wanted.1 } else { wanted.0 }) {
+            continue;
+        }
         lower.clear();
         lower.extend(name.chars().flat_map(char::to_lowercase));
         if !words.iter().all(|w| lower.contains(w)) {
+            continue;
+        }
+        if hide.path(&format!("{dir}\\{name}")) {
             continue;
         }
         let key = (rank(&lower, &query, &words), Reverse(head.get(1..).and_then(|t| t.parse().ok()).unwrap_or(0)));
@@ -163,37 +217,21 @@ fn pick(list: impl BufRead, query: &str, max: usize) -> Vec<Hit> {
     found.into_iter().map(|f| f.1).collect()
 }
 /// The same question as `search`, answered from the file of names. Empty until there is one.
-pub fn quick(query: &str, max: usize) -> Vec<Hit> {
+pub fn quick(query: &str, max: usize, wanted: Wanted) -> Vec<Hit> {
     warm();
-    std::fs::File::open(list_file()).map(|f| pick(BufReader::with_capacity(64 << 10, f), query, max)).unwrap_or_default()
-}
-
-/// The same everywhere else, for those who let Windows index more than their own folders. A disk it does not index has
-/// nothing to say, and says so at once.
-pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
-    let Some((home, names)) = home().zip(names(query)) else { return vec![] };
-    let filter = format!("{names} AND NOT System.ItemPathDisplay:~<\"{home}\\\"");
-    let mut out = vec![];
-    for disk in crate::stats::fixed() {
-        if out.len() < max {
-            out.extend(find(&format!("{disk}:\\"), &filter, max - out.len()).unwrap_or_default());
-        }
-    }
-    out
+    std::fs::File::open(list_file()).map(|f| pick(BufReader::with_capacity(64 << 10, f), query, max, wanted, &PLACES.read().unwrap(), &HIDE.read().unwrap())).unwrap_or_default()
 }
 
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 const OF_NO_USE: [&str; 2] = [r"\AppData\", r"\Start Menu\"];
 
-fn home() -> Option<String> {
-    std::env::var("USERPROFILE").ok().filter(|h| !h.is_empty())
-}
 /// The question to the index: every word somewhere in the name.
 fn names(query: &str) -> Option<String> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.replace(['"', '*', '(', ')', ':'], "")).filter(|w| !w.is_empty()).collect();
     (!words.is_empty()).then(|| words.iter().map(|w| format!("System.FileName:~=\"{w}\"")).collect::<Vec<_>>().join(" AND "))
 }
-fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
+fn find(dir: &str, filter: &str, max: usize, wanted: Wanted) -> Result<Vec<Hit>> {
+    let hide = HIDE.read().unwrap().clone();
     let o = QueryOptions::new()?;
     o.SetFolderDepth(FolderDepth::Deep)?;
     o.SetIndexerOption(IndexerOption::OnlyUseIndexer)?;
@@ -202,11 +240,14 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
     let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
+    // Some of them are left out below.
+    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, 4 * max as u32)?.join()?;
     Ok(items
         .into_iter()
         .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
-        .filter(|h| !junk(&h.name) && !h.path.contains(r"\target\") && !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
+        .filter(|h| !junk(&h.name) && !hide.path(&h.path) && !h.path.contains(r"\target\") && !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
+        .filter(|h| if h.folder { wanted.1 } else { wanted.0 })
+        .take(max)
         .collect())
 }
 
@@ -237,10 +278,22 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn places_in_places_are_searched_once() {
+        configure([r"C:\Docs\Work", r"c:\docs\", r"D:\", r"C:\Docs2", ""].map(String::from).to_vec(), &[]);
+        assert_eq!(*PLACES.read().unwrap(), [r"C:\Docs2", r"D:", r"c:\docs"]);
+        assert_eq!((root("D:"), root(r"C:\x")), (r"D:\".into(), r"C:\x".into()));
+        assert!(inside(r"C:\Docs\a", r"c:\docs") && !inside(r"C:\Docs2", r"C:\Docs"));
+    }
+    #[test]
     fn the_name_itself_comes_first() {
         let list = ">C:\\a\nf30\t7fri4oz.bin\nf20\tmy 4oz take.wav\nf10\t4oz.wav\n>C:\\b\nf40\tnotes.txt\n";
-        let found: Vec<_> = pick(list.as_bytes(), "4OZ", 8).into_iter().map(|h| h.path).collect();
+        let places = [String::from("C:")];
+        let found: Vec<_> = pick(list.as_bytes(), "4OZ", 8, (true, true), &places, &Hidden::none()).into_iter().map(|h| h.path).collect();
         assert_eq!(found, ["C:\\a\\4oz.wav", "C:\\a\\my 4oz take.wav", "C:\\a\\7fri4oz.bin"]);
+        let hidden = pick(list.as_bytes(), "4oz", 8, (true, true), &places, &Hidden::new(&["*.wav".into()]));
+        assert!(hidden.len() == 1 && hidden[0].name == "7fri4oz.bin");
+        assert!(pick(list.as_bytes(), "4oz", 8, (false, true), &places, &Hidden::none()).is_empty(), "there is no such folder");
+        assert!(pick(list.as_bytes(), "4oz", 8, (true, true), &["C:\\b".into()], &Hidden::none()).is_empty(), "nor a place");
         assert!(junk("x4oz.o") && !junk("4oz.wav"));
     }
 }

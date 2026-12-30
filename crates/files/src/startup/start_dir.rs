@@ -10,7 +10,7 @@ use windows::{
     core::HSTRING,
 };
 
-pub(crate) const DEFAULT_DIR: &str = r"C:\";
+pub(crate) const DEFAULT_DIR: &str = ui::RECENT; // Home
 
 // Keep completely disjoint from bg_menu direct IDs (1..=69), viewmode (50..=56), ownstyle (70..=82),
 // layouts (90..=91, 1000..), app_menu (100..), and newfile (4998..).
@@ -41,7 +41,7 @@ pub(crate) fn clean_saved(raw: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
 
-/// Resolves the saved default opening path; missing or unplugged folders fall back to `C:\`.
+/// Resolves the saved default opening path; missing or unplugged folders fall back to Home.
 pub(crate) fn resolve_default_dir(saved: Option<&str>, is_dir: impl Fn(&Path) -> bool) -> PathBuf {
     let Some(clean) = saved.and_then(clean_saved) else { return PathBuf::from(DEFAULT_DIR); };
     if is_this_pc_address(clean) {
@@ -112,13 +112,9 @@ fn title() -> &'static str {
     t!("Стартовая папка", "Start folder", ja: "起動フォルダー", pt: "Pasta inicial", zh: "启动文件夹", cs: "Výchozí složka", es: "Carpeta inicial", de: "Startordner", fr: "Dossier de démarrage", tr: "Başlangıç klasörü", tw: "啟動資料夾", ko: "시작 폴더", uk: "Стартова тека", pl: "Folder startowy")
 }
 
-fn default_c_label() -> &'static str {
-    t!("C:\\ (по умолчанию)", "C:\\ (default)", ja: "C:\\ (既定)", pt: "C:\\ (padrão)", zh: "C:\\（默认）", cs: "C:\\ (výchozí)", es: "C:\\ (predeterminado)", de: "C:\\ (Standard)", fr: "C:\\ (par défaut)", tr: "C:\\ (varsayılan)", tw: "C:\\（預設）", ko: "C:\\ (기본값)", uk: "C:\\ (за замовчуванням)", pl: "C:\\ (domyślnie)")
-}
+fn default_label() -> &'static str { ui::home::title() }
 
-fn home_label() -> &'static str {
-    t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна", pl: "Strona główna")
-}
+fn home_label() -> String { home_dir().map_or_else(String::new, |h| label(&h)) }
 
 fn current_label() -> &'static str {
     t!("Использовать текущую папку", "Use current folder", ja: "現在のフォルダーを使う", pt: "Usar pasta atual", zh: "使用当前文件夹", cs: "Použít aktuální složku", es: "Usar la carpeta actual", de: "Aktuellen Ordner verwenden", fr: "Utiliser le dossier actuel", tr: "Geçerli klasörü kullan", tw: "使用目前資料夾", ko: "현재 폴더 사용", uk: "Використати поточну теку", pl: "Użyj bieżącego folderu")
@@ -141,12 +137,12 @@ pub(crate) unsafe fn append(parent: HMENU, cur: &Path) {
     let is_cur = is_custom && can_cur && same_target(&active, cur);
 
     let sub = CreatePopupMenu();
-    menu::item(sub, DEFAULT_C, "\u{EDA2}", default_c_label(), is_c);
+    menu::item(sub, DEFAULT_C, "\u{E80F}", default_label(), is_c);
     menu::item(sub, THIS_PC_ID, "\u{E7F4}", pc_label(), is_pc);
     if home.is_some() {
-        menu::item(sub, HOME, "\u{E80F}", home_label(), is_home);
+        menu::item(sub, HOME, "\u{E77B}", &home_label(), is_home);
     } else {
-        menu::item_off(sub, HOME, "\u{E80F}", home_label());
+        menu::item_off(sub, HOME, "\u{E77B}", &home_label());
     }
     menu::sep(sub);
     if can_cur {
@@ -227,10 +223,10 @@ mod tests {
     #[test]
     fn resolve_default_dir_handles_defaults_this_pc_existing_and_unplugged_paths() {
         let ok = |p: &Path| p == Path::new(r"D:\Work") || p == Path::new(r"D:\") || p == Path::new(r"\\server\share");
-        assert_eq!(resolve_default_dir(None, ok), PathBuf::from(r"C:\"));
-        assert_eq!(resolve_default_dir(Some(""), ok), PathBuf::from(r"C:\"));
-        assert_eq!(resolve_default_dir(Some("   \r\n\t  "), ok), PathBuf::from(r"C:\"));
-        assert_eq!(resolve_default_dir(Some("\u{feff}  \"\" \r\n"), ok), PathBuf::from(r"C:\"));
+        assert_eq!(resolve_default_dir(None, ok), PathBuf::from(DEFAULT_DIR));
+        assert_eq!(resolve_default_dir(Some(""), ok), PathBuf::from(DEFAULT_DIR));
+        assert_eq!(resolve_default_dir(Some("   \r\n\t  "), ok), PathBuf::from(DEFAULT_DIR));
+        assert_eq!(resolve_default_dir(Some("\u{feff}  \"\" \r\n"), ok), PathBuf::from(DEFAULT_DIR));
 
         assert_eq!(resolve_default_dir(Some(THIS_PC), |_| false), PathBuf::from(THIS_PC));
         assert_eq!(resolve_default_dir(Some("  \"shell:MyComputerFolder\"\r\n"), |_| false), PathBuf::from(THIS_PC));
@@ -241,19 +237,19 @@ mod tests {
         assert_eq!(resolve_default_dir(Some("\u{feff}D:\r\n"), ok), PathBuf::from(r"D:\"));
         assert_eq!(resolve_default_dir(Some(r"\\server\share\"), ok), PathBuf::from(r"\\server\share"));
 
-        // Deleted folder or unplugged USB / offline network drive falls back cleanly to C:\.
-        assert_eq!(resolve_default_dir(Some(r"E:\USB\Photos"), ok), PathBuf::from(r"C:\"));
-        assert_eq!(resolve_default_dir(Some(r"D:\Deleted"), ok), PathBuf::from(r"C:\"));
+        // Deleted folder or unplugged USB / offline network drive falls back cleanly to Home.
+        assert_eq!(resolve_default_dir(Some(r"E:\USB\Photos"), ok), PathBuf::from(DEFAULT_DIR));
+        assert_eq!(resolve_default_dir(Some(r"D:\Deleted"), ok), PathBuf::from(DEFAULT_DIR));
         // Relative paths are never accepted as a default opening path.
-        assert_eq!(resolve_default_dir(Some(r"relative\dir"), |_| true), PathBuf::from(r"C:\"));
+        assert_eq!(resolve_default_dir(Some(r"relative\dir"), |_| true), PathBuf::from(DEFAULT_DIR));
     }
 
     #[test]
     fn resolve_loading_dir_avoids_disk_probe_and_keeps_valid_targets() {
-        assert_eq!(resolve_loading_dir(None), PathBuf::from(r"C:\"));
+        assert_eq!(resolve_loading_dir(None), PathBuf::from(DEFAULT_DIR));
         assert_eq!(resolve_loading_dir(Some(THIS_PC)), PathBuf::from(THIS_PC));
         assert_eq!(resolve_loading_dir(Some(r"Z:\SlowShare\")), PathBuf::from(r"Z:\SlowShare"));
-        assert_eq!(resolve_loading_dir(Some("not-absolute")), PathBuf::from(r"C:\"));
+        assert_eq!(resolve_loading_dir(Some("not-absolute")), PathBuf::from(DEFAULT_DIR));
     }
 
     #[test]

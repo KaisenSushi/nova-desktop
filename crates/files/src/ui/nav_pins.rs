@@ -213,11 +213,10 @@ pub fn nav_refresh_pins() {
         if !tabs.is_null() { unsafe { InvalidateRect(tabs, ptr::null(), 0); } }
         return;
     }
-    if section_folded(Section::Quick) { return; } // the Quick access rows are hidden: nothing in them shows, hides or moves
-    // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder);
-    // so does Windows' switch for recent items
-    let (shown, files) = NAV.with_borrow(|nav| (nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH), nav.iter().any(|x| x.path.as_os_str() == RECENT)));
-    if shown != (onedrive().is_some() && !onedrive_hidden()) || files != recent_allowed() { nav_refresh(); return; }
+    if section_folded(Section::Quick) { return super::home::refresh(); } // the Quick access rows are hidden: nothing in them shows, hides or moves
+    // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder)
+    let shown = NAV.with_borrow(|nav| nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH));
+    if shown != (onedrive().is_some() && !onedrive_hidden()) { nav_refresh(); return; }
     let rows = pin_rows();
     let changed = NAV.with_borrow_mut(|nav| {
         let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
@@ -228,6 +227,7 @@ pub fn nav_refresh_pins() {
         true
     });
     if changed {
+        super::home::refresh();
         cancel_nav_drag();
         NAVHOT.set(-1);
         unsafe { nav_scroll(NAVWND.get() as HWND, 0); }

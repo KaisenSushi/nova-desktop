@@ -489,23 +489,19 @@ mod new_button_tests {
     use super::*;
 
     #[test]
-    fn address_row_tracks_width_and_dpi() {
+    fn the_address_and_the_search_share_a_row_below_the_tabs() {
         for dpi in [96, 120, 144, 192] {
             set_dpi(dpi);
             for dir in [r"C:\Users", THIS_PC] {
                 ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
-                let boundary = sc(1100);
-                for cw in [sc(520), sc(760), boundary - 1] {
+                for width in [150, 340, 520, 760, 1100, 1920] {
+                    let cw = sc(width);
                     let l = layout(cw, 3);
-                    assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
-                    assert!(l.pill.top > l.search.bottom);
-                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                    assert!(l.pill.top >= sc(TAB_ROW) && l.pill.top == l.search.top && l.pill.right < l.search.left);
+                    assert!(l.pill.left > l.back.right && l.pill.right - l.pill.left >= sc(40), "{width}: the address stays usable");
+                    assert!(l.search.right <= cw && l.more.top > l.pill.bottom && l.more.bottom < chrome_height());
+                    assert_eq!(l.search.right - l.search.left > sc(36), width >= 680, "a box of its own only where there is room");
                 }
-                let wide = layout(boundary, 3);
-                assert_eq!(wide.pill.top, wide.search.top);
-                assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height(boundary), sc(CHROME_H));
             }
         }
         set_dpi(96);
@@ -516,22 +512,19 @@ mod new_button_tests {
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         for dpi in [96, 120, 144, 192] {
             set_dpi(dpi);
-            for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
+            for width in [150, 220, 260, 300, 340, 420, 449, 450, 679, 680, 760, 900, 1100] {
                 let cw = sc(width);
                 let l = layout(cw, 1);
                 assert!(l.more.right > l.more.left && l.back.right > l.back.left);
-                if width < 340 { assert_eq!(l.new.right, 0); }
-                for (i, r) in l.cmds.iter().enumerate() {
-                    assert!(r.left >= l.new.right.max(l.reload.right) && r.right < l.search.left);
-                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), CMD + i as i32);
-                }
-                let mut end = 0;
-                for (key, r) in [(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload),
-                    (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SIDE, l.side), (MORE, l.more)] {
-                    if r.right == r.left { continue; }
-                    assert!(r.left >= end && r.right <= cw);
-                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
-                    end = r.right;
+                for row in [vec![(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload), (SEARCH, l.search)],
+                    [(NEW, l.new)].into_iter().chain(l.cmds.iter().enumerate().flat_map(|(i, r)| (i == 4).then_some((SHARE, l.share)).into_iter().chain([(CMD + i as i32, *r)]))).chain([(SORT, l.sort), (VIEW, l.view), (MORE, l.more), (SIDE, l.side)]).collect()] {
+                    let mut end = 0;
+                    for (key, r) in row {
+                        if r.right == r.left { continue; }
+                        assert!(r.left >= end && r.right <= cw, "{width}: {key}");
+                        assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
+                        end = r.right;
+                    }
                 }
             }
         }
@@ -539,27 +532,41 @@ mod new_button_tests {
     }
 
     #[test]
-    fn new_button_sits_between_reload_and_the_command_buttons() {
+    fn new_stands_before_the_commands_and_only_where_something_can_be_made() {
         set_dpi(96);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         let l = layout(sc(900), 1);
-        assert!(l.new.right > l.new.left, "the New button is shown in a folder");
-        assert!(l.new.left >= l.reload.right);
-        assert_eq!(l.cmds.len(), CMD_GLYPHS.len());
-        assert!(l.new.right <= l.cmds[0].left);
-        assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
-        assert!(l.cmds[6].right < l.search.left && l.pill.top > l.search.bottom);
-        assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
-        let wide = layout(sc(770), 1);
-        assert_eq!(wide.cmds.len(), 7, "all commands fit above the address row");
-        assert!(wide.cmds[6].right < wide.search.left && wide.pill.top > wide.search.bottom);
-        let narrow = layout(sc(700), 1);
-        assert!(narrow.cmds.len() >= 5 && narrow.new.right > narrow.new.left);
-        assert!(narrow.pill.top > narrow.new.bottom);
+        assert!(l.new.right > l.new.left && l.cmds.len() == SHOWN_CMDS as usize);
+        assert!(l.new.right <= l.cmds[0].left && l.cmds.windows(2).all(|p| p[0].right <= p[1].left) && l.cmds[4].right < l.sort.left && l.sort.right < l.view.left);
+        assert!(l.cmds[3].right <= l.share.left && l.share.right <= l.cmds[4].left);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
         let pc = layout(sc(1000), 1);
         assert!(pc.cmds.is_empty());
         assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+    }
+
+    #[test]
+    fn a_narrow_window_leaves_room_for_what_is_searched_for() {
+        set_dpi(96);
+        for width in [340, 400, 520, 679] {
+            let l = layout(width, 1);
+            let chip = if chip_fits(&l, 92) { 92 } else { 0 };
+            assert!(l.pill.right - l.pill.left - 40 - chip - 16 >= 56, "{width}");
+        }
+        assert!(!chip_fits(&layout(340, 1), 92) && chip_fits(&layout(679, 1), 92) && chip_fits(&layout(900, 1), 92));
+    }
+
+    #[test]
+    fn tabs_leave_the_buttons_of_the_window_alone() {
+        set_dpi(96);
+        reset_tab_scroll();
+        BUTTONS_W.set(138);
+        for n in [1, 5, 40] {
+            let l = layout(900, n);
+            assert!(l.plus.right <= 900 - 138 && l.tabs.iter().chain([&l.tabs_next]).all(|t| t.right <= 900 - 138));
+        }
+        BUTTONS_W.set(0);
+        reset_tab_scroll();
     }
 }
 
@@ -642,17 +649,17 @@ mod tab_overflow_tests {
                 let cw = sc(width_dip);
                 set_tabs(n, 0);
                 let l = layout(cw, n);
-                let tw = ((cw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(104), sc(220));
+                let tw = ((cw - sc(8) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(104), sc(220));
                 assert_eq!((l.tab_first, l.tab_visible), (0, n), "dpi={dpi} w={width_dip} n={n}");
                 assert_eq!((l.tabs_prev.right, l.tabs_next.right), (0, 0));
                 assert!(!l.can_prev() && !l.can_next());
                 for i in 0..n {
-                    let left = sc(12) + i as i32 * (tw + sc(4));
+                    let left = sc(8) + i as i32 * (tw + sc(4));
                     assert_eq!((l.tabs[i].left, l.tabs[i].right), (left, left + tw));
                 }
                 let px = l.tabs[n - 1].right + sc(4);
                 assert_eq!((l.plus.left, l.plus.right), (px, px + sc(26)));
-                assert!(l.plus.right <= cw - sc(12));
+                assert!(l.plus.right <= cw - sc(8));
             }
         }
         set_tabs(0, 0);

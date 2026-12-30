@@ -166,12 +166,18 @@ pub(super) fn save_colors(c: [u32; 7]) -> io::Result<()> {
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
+    if style().light() && !dark(pal().bg) { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    let own = if style().light() || matches!(style(), Style::Ruby | Style::Mac) { rgb(255, 255, 255) } else { pal().bg };
+    ink_on(pal().accent, custom_colors().is_some_and(|c| c[4] != u32::MAX), own)
+}
+
+/// `own` goes with the style's own accent. One the user picked can be anything, on a light style too.
+fn ink_on(accent: u32, picked: bool, own: u32) -> u32 {
+    if !picked { own } else if dark(accent) { rgb(255, 255, 255) } else { 0 }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.
@@ -198,6 +204,14 @@ pub(super) fn invalidate_colors() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picked_accent_gets_text_that_can_be_read() {
+        let (black, white) = (0, rgb(255, 255, 255));
+        assert_eq!([ink_on(white, true, black), ink_on(black, true, white)], [black, white]);
+        assert_eq!(ink_on(rgb(255, 220, 0), true, white), black, "yellow on a light style");
+        assert_eq!(ink_on(rgb(0, 103, 192), false, white), white);
+    }
 
     #[test]
     fn only_a_picked_accent_is_too_dark_for_dark_text() {

@@ -42,8 +42,8 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
 }
 fn app(key: &str) -> Option<Pixels> {
     let size = SIZE.load(Relaxed);
-    if crate::parts::known(key) {
-        return crate::parts::icon(key, size);
+    if key == crate::parts::ID {
+        return crate::parts::icon(size);
     }
     let file = kept(key, size);
     if fresh(&file) {

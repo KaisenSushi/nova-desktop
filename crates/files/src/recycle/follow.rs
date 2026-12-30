@@ -1,6 +1,6 @@
 //! rust-explorer --bin: the open window follows the bin. What is deleted, restored or emptied elsewhere shows up without F5.
 
-use super::{paint::sort, ui::{apply, drop_big_icon, selected}, *};
+use super::{paint::sort, ui::{apply, selected}, *};
 use crate::{put, SORT_ASC, SORT_COL};
 use std::{collections::HashSet, time::Duration};
 use windows_sys::Win32::UI::{Controls::*, WindowsAndMessaging::{IsIconic, IsWindow, PostMessageW}};
@@ -66,7 +66,6 @@ pub(super) unsafe fn show(h: HWND, news: News) {
     let (top, focus) = (at(old_top), at(put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize)));
     let picked: HashSet<PathBuf> = selected().into_iter().filter_map(|i| at(i as isize)).collect();
     ALL.with_borrow_mut(|v| sort(v, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed)));
-    drop_big_icon(); // full / empty may have changed
     apply(h);
     let rows: Vec<PathBuf> = ITEMS.with_borrow(|v| v.iter().map(|it| it.info.clone()).collect());
     for (i, info) in rows.iter().enumerate() {

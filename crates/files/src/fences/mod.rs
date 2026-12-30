@@ -27,7 +27,7 @@ const MAX_SHEETS: usize = 32; // a sane cap per fence, like the pins'
 const FILE: &str = "fences.txt";
 const WM_RENAME_TAB: u32 = crate::wm::WM_FENCE_RENAME; // the menu's "Rename this sheet": open the inline name box
 const WM_EDIT_KILL: u32 = crate::wm::WM_FENCE_EDIT_KILL; // the name box lost the focus: commit on the next message-loop turn
-const PROP_OLD_PROC: &str = "WinRustFenceEditOldProc";
+const PROP_OLD_PROC: &str = "NovaFenceEditOldProc";
 // the inline sheet-name box: the EDIT popup and the window procedure it replaced (the window procedure of the control)
 static TAB_EDIT: Mutex<(isize, isize, isize)> = Mutex::new((0, 0, 0)); // (edit hwnd, old wndproc, fence index)
 thread_local! { static EDIT_BRUSH: std::cell::Cell<HBRUSH> = const { std::cell::Cell::new(ptr::null_mut()) }; } // the name box's background, deleted with the box
@@ -94,12 +94,12 @@ static CLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 static IN_MOVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // a fence drag is applying SetWindowPos right now
 static ICONS: Mutex<Vec<(String, i32)>> = Mutex::new(Vec::new()); // file path -> system image-list index, kept while the session runs
 
-/// Crash/diagnosis trace for the fence windows: one line per tracked event into %APPDATA%\WinRust\fence-trace.log.
+/// Crash/diagnosis trace for the fence windows: one line per tracked event into %APPDATA%\Nova Desktop\fence-trace.log.
 pub(crate) fn trace(msg: &str) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let line = format!("{ms} {msg}\n");
     if let Some(dir) = env::var_os("APPDATA") {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"WinRust\fence-trace.log")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"Nova Desktop\fence-trace.log")) {
             use std::io::Write as _;
             let _ = f.write_all(line.as_bytes());
         }

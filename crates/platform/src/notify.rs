@@ -139,6 +139,15 @@ impl Dismissed {
     }
 }
 
+/// Does Windows deliver any at all? Some versions of Windows come with that service switched off, or without it.
+pub fn service() -> bool {
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let start = crate::util::reg_u32(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\WpnService", "Start");
+        start.is_some_and(|s| s != 4)
+    });
+    *ON
+}
+
 /// `dismissed` is the file for what the user has cleared.
 pub fn start(post: Post<Event>, dismissed: PathBuf) -> Sender<Cmd> {
     let (tx, rx) = channel();

@@ -16,7 +16,7 @@ const SIDE: i32 = 7; // of the arrow and the check mark, to the right edge
 const RIGHT: i32 = 26; // kept free after the label: the arrow of a submenu stands there
 const ICON_PX: i32 = 14;
 const GLYPH_PX: i32 = 14; // symbol glyphs follow DPI only, not text scale
-pub(super) const PAD: i32 = 4;
+pub(super) const PAD: i32 = 5; // the corners of 8 end above the first row
 const HOVER_R: i32 = 6;
 
 pub(super) fn hover_r() -> i32 { if style().square() { 0 } else { sc(HOVER_R) } }
@@ -167,7 +167,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     }
     if di.itemState & ODS_SELECTED != 0 && !e.off {
         super::ghost::note(di);
-        fill(dc, RECT { left: r.left + sc(PAD), top: r.top, right: r.right - sc(PAD), bottom: r.bottom }, pal().hover, hover_r());
+        fill(dc, RECT { left: r.left + sc(PAD), top: r.top, right: r.right - sc(PAD), bottom: r.bottom }, pal().active, hover_r());
     }
     let disabled = di.itemState & (ODS_GRAYED | ODS_DISABLED) != 0;
     let (label, shortcut) = parts(e);

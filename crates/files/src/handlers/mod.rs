@@ -40,7 +40,7 @@ pub(super) unsafe fn look() {
 
 /// Has the picture of row `i` made, unless it was asked for already.
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
-    if icons_only::on() || r.thumb != -2 || r.hdr { return; }
+    if icons_only::on() || r.thumb != -2 || r.hdr || r.dir { return; } // folders have Nova's icon, not the preview of Windows
     r.thumb = -1;
     thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }
@@ -56,9 +56,11 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() {
             winrust_common::caption::dress(h, ui::pal().bg, ui::pal().text);
             ui::dark_title(h);
+            ui::glass(h, true);
             // the chrome (tabs, toolbar, address pill) is one painted window; the address box is a real edit inside its pill
-            tab = CreateWindowExW(0, w("RxChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
-            ui::nav_init(CreateWindowExW(0, w("RxNav").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, 0 as _, inst, ptr::null()));
+            tab = CreateWindowExW(0, w("NovaChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
+            ui::home::create(h, inst);
+            ui::nav_init(CreateWindowExW(0, w("NovaNav").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, 0 as _, inst, ptr::null()));
             edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, tab, 0 as _, inst, ptr::null());
             EDIT_OLD.store(SetWindowLongPtrW(edit, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
             winrust_common::caret::smooth(edit);
@@ -153,7 +155,11 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
             2 => tab_close_at(h, lp as usize),
-            3 => { tab_new(); reload(h); }
+            3 => tab_home(h),
+            31 => desktop::menu::sort_drop_down(h),
+            32 => desktop::menu::share_drop_down(h),
+            33 => { if let Some(p) = ui::home::path(lp as usize) { open_path(h, p); } } // a tile of Home
+            34 => { if let Some(p) = ui::home::path(lp as usize) { tab_open(p); } }
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
@@ -182,7 +188,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     unsafe { PostMessageW(hw as HWND, wm::WM_UI, 7, 0) };
                 });
             }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::RECENT) => show_recent(h),
+            20 if ui::nav_path(lp as usize).is_some_and(|p| ui::home::is(&p)) => go(h, ui::RECENT.into()),
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::FAVORITES) => labels::flip_folded(),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane
             23 => ui::under_button(ui::MORE, || bg_menu(h, None)), // the folder menu: a long list leaves no empty spot to right-click (#320)

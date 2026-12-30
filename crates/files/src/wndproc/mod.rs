@@ -27,8 +27,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
+        // Transparency switched on or off changes no colour, so the look counts as the same.
+        if !desk() && m == WM_SETTINGCHANGE && wp == 0 { ui::glass(h, true); }
         if style_changed || windows_changed {
-            if !desk() { winrust_common::xfade::over(h); }
+            // the picture for it knows nothing of glass: a light window would be too dark on it
+            if !desk() && !winrust_common::backbuf::light() { winrust_common::xfade::over(h); }
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             if desk() {
@@ -44,8 +47,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 InvalidateRect(h, ptr::null(), 1);
             } else {
-                rowicons::refresh_types(); thumbicons::clear_cache();
+                rowicons::refresh_types(); thumbicons::clear_cache(); details::forget_icon();
                 ui::restyle(h);
+                ui::glass(h, true);
                 winrust_common::icons::apply_explorer(h);
             }
             return 0;
@@ -70,6 +74,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
+                    ui::glass(h, true); // the edge of liquid glass, which restyle has reset
                     let r = &*(lp as *const RECT);
                     SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                     let mut client = RECT::default();
@@ -120,7 +125,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let list = ST.with_borrow(|st| st.list);
                 let (cw, ch) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
                 if desk() {
-                    if wp == SIZE_MINIMIZED as usize { ShowWindow(h, SW_SHOWNOACTIVATE); return 0; } // else a lone "rs-desktop" title bar (#3423)
+                    if wp == SIZE_MINIMIZED as usize { ShowWindow(h, SW_SHOWNOACTIVATE); return 0; } // else a lone "nova-desktop-window" title bar (#3423)
                     place_desk_list(list);
                     desk::size_workerw(cw, ch); desk::check_live(h, list);
                 } else {
@@ -136,6 +141,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
+            // some builds of Windows drag a window with this blur behind the pointer: solid meanwhile
             WM_PAINT if !desk() => { ui::paint_status(h); 0 }
             WM_COPYDATA if !desk() => {
                 let c = &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
@@ -211,7 +217,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     Ok(()) => go(h, p),
                     Err(e) if e.raw_os_error() == Some(ERROR_CANCELLED as i32) => (),
                     Err(e) => {
-                        if ask_box::message(h, &not_opened_text(&p, &e.to_string()), "Smooth Desktop", MB_RETRYCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDRETRY && wm::NETWORK_NAV.is_live(request) {
+                        if ask_box::message(h, &not_opened_text(&p, &e.to_string()), "Nova Desktop", MB_RETRYCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDRETRY && wm::NETWORK_NAV.is_live(request) {
                             open_path(h, p);
                         }
                     }
@@ -228,7 +234,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 actions::finish_job_transfer(h, done.err.is_none() && !jobs::last_cancelled());
                 show_pasted(h);
                 ui::status_dirty(h);
-                if let Some(e) = done.err { ask_box::message(h, &e, "Smooth Desktop", MB_ICONWARNING); }
+                if let Some(e) = done.err { ask_box::message(h, &e, "Nova Desktop", MB_ICONWARNING); }
                 if let Some(seq) = done.cut { actions::cut_arrived(seq); }
                 if let Some((files, open)) = done.taken { actions::taken(h, files, open); }
                 actions::drain_queued(h); // a paste that waited for this job
@@ -265,6 +271,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             winrust_common::touch::WM_GESTURE if !desk() => events::on_gesture(h, m, wp, lp),
             // a left press in the list margins starts the drag in the list, like a drag inside the list
+            WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED | 0x02A3 /* WM_MOUSELEAVE */ if !desk() && ui::list_bar::mouse(h, m, lp as i16 as i32, (lp >> 16) as i16 as i32) => 0,
+            WM_TIMER if !desk() && wp == ui::list_bar::TIMER => { ui::list_bar::tick(h); 0 }
             WM_LBUTTONDOWN if !desk() => {
                 if ui::forward_margin_press(h, wp, lp) { 0 } else { DefWindowProcW(h, m, wp, lp) }
             }

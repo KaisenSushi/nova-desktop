@@ -43,7 +43,7 @@ pub(super) struct Menu(Vec<Command>);
 impl Menu {
     pub(super) unsafe fn append(&mut self, parent: HMENU) {
         let Some(dir) = env::var_os("LOCALAPPDATA") else { return };
-        unsafe { self.append_from(parent, &PathBuf::from(dir).join(r"WinRust\desktop-menu.d")); }
+        unsafe { self.append_from(parent, &PathBuf::from(dir).join(r"Nova Desktop\desktop-menu.d")); }
     }
 
     unsafe fn append_from(&mut self, parent: HMENU, dir: &Path) {
@@ -75,7 +75,7 @@ impl Menu {
         let width = if direct { None } else { style.and_then(appearance_width) };
         for (index, action) in group.actions.into_iter().enumerate() {
             let count = unsafe { GetMenuItemCount(target) };
-            unsafe { menu::item(target, FIRST as usize + self.0.len(), "", action.label, false); }
+            unsafe { menu::item(target, FIRST as usize + self.0.len(), "\u{E71D}", action.label, false); }
             if unsafe { GetMenuItemCount(target) } > count {
                 unsafe { menu::set_appearance(style.map(|dir| dir.join(format!("{}.png", index + 1))), width); }
                 self.0.push(Command { exe: group.exe.to_owned(), owner: group.owner, args: action.args.into_iter().map(str::to_owned).collect() });

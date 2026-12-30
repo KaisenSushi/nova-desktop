@@ -29,6 +29,7 @@ pub(crate) fn up_target(path: &Path) -> Option<PathBuf> {
 pub(crate) fn above(dir: &Path) -> PathBuf { up_target(dir).unwrap_or_else(|| THIS_PC.into()) }
 
 pub(crate) fn label(dir: &Path) -> String {
+    if ui::home::is(dir) { return ui::home::title().into(); }
     if this_pc(dir) { return pc_label().into(); }
     if is_network(dir) { return ui::network_label().into(); }
     dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())

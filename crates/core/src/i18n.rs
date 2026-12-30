@@ -214,7 +214,7 @@ pub struct Locale {
     texts: OnceLock<Texts>,
 }
 impl Locale {
-    const fn new(code: &'static str, source: &'static str) -> Locale {
+    pub(crate) const fn new(code: &'static str, source: &'static str) -> Locale {
         Locale { code, source, head: OnceLock::new(), texts: OnceLock::new() }
     }
     fn head(&self) -> &Head {
@@ -234,11 +234,16 @@ impl Locale {
 
 macro_rules! languages {
     ($($code:literal)*) => {
-        static LOCALES: [Locale; [$($code),*].len()] = [$(Locale::new($code, include_str!(concat!("lang/", $code, ".txt")))),*];
+        static LOCALES: [Locale; [$($code),*].len() + cfg!(test) as usize] = [
+            $(Locale::new($code, include_str!(concat!("lang/", $code, ".txt"))),)*
+            // The tests have one more: what a language can say has to work, also while there is only English.
+            #[cfg(test)]
+            Locale::new("pl", tests::SAMPLE),
+        ];
     };
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
-languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
+languages!("en");
 
 pub fn locales() -> &'static [Locale] {
     &LOCALES
@@ -363,6 +368,35 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    /// A language as it stands in a file, with a few texts only.
+    pub(super) const SAMPLE: &str = "\
+@name = Polski
+@tags = pl|csb
+@plural = polish
+@decimal = ,
+@long_date = {weekday}, {day} {month}
+@month_year = {month} {year} r.
+@percent = {} %
+@months = stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia
+@months_nominative = Styczeń|Luty|Marzec|Kwiecień|Maj|Czerwiec|Lipiec|Sierpień|Wrzesień|Październik|Listopad|Grudzień
+@days = poniedziałek|wtorek|środa|czwartek|piątek|sobota|niedziela
+@days_short = pon.|wt.|śr.|czw.|pt.|sob.|niedz.
+@units = d|g|min|s
+@add_today = dzisiaj, dziś, dzis
+@add_tomorrow = jutro
+@add_after_tomorrow = pojutrze
+@add_days = poniedziałek, poniedzialek, pon | wtorek, wt | środa, środę, sroda, srode, śr | czwartek, czw | piątek, piatek, pt | sobota, sobotę, sobote, sob | niedziela, niedzielę, niedziele, nd
+@add_short = pon, wt, śr, czw, pt, sob, nd
+@add_joiners = o, w, we, na
+@add_at = o
+@add_hours = godz, g, godzina, godzinę, godziny, godzin
+@add_minutes = minut, minuta, minutę, minuty
+@add_seconds = sek, sekund, sekunda, sekundę, sekundy
+@add_timer = minutnik
+Settings = Ustawienia
+{} free = {} wolne
+window|windows = okno|okna|okien";
+
     // The language is one for the whole program, so the tests that change it take turns.
     fn alone() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -384,82 +418,39 @@ mod tests {
 
         set_language("pl");
         assert_eq!((0..7).map(|d| capital(weekday(d))).collect::<String>(), "PoniedziałekWtorekŚrodaCzwartekPiątekSobotaNiedziela");
+        assert_eq!((weekday_short(0), weekday_short(6), weekday_short(7)), ("pon.", "niedz.", "pon."));
+        assert_eq!((month(1), month(12)), ("Styczeń", "Grudzień"));
         assert_eq!([f(1), f(3), f(5), f(12), f(22)], ["1 okno", "3 okna", "5 okien", "12 okien", "22 okna"].map(String::from));
-        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "czwartek, 24 grudnia");
-        assert_eq!(tr("Settings"), "Ustawienia");
-        assert_eq!(language_code(), "pl");
-        assert!(decimal_comma());
-        assert_eq!(exact(90), "1m 30s");
-
-        set_language("ru");
-        assert_eq!(tr("Settings"), "Настройки");
-        assert_eq!(tr("A missing translation"), "A missing translation");
-        assert_eq!(language_code(), "ru");
-        assert!(decimal_comma());
-        assert_eq!(capital(weekday(3)), "Четверг");
-        assert_eq!((weekday_short(0), weekday_short(6), weekday_short(7)), ("пн", "вс", "пн"));
-        assert_eq!((month(1), month(12)), ("Январь", "Декабрь"));
-        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "четверг, 24 декабря");
-        assert_eq!(long_date(crate::date::Date::new(2026, 1, 1)), "четверг, 1 января");
-        assert_eq!(
-            [f(0), f(1), f(2), f(5), f(11), f(12), f(14), f(21), f(22), f(101), f(111)],
-            ["0 окон", "1 окно", "2 окна", "5 окон", "11 окон", "12 окон", "14 окон", "21 окно", "22 окна", "101 окно", "111 окон"].map(String::from)
-        );
-        assert_eq!(plural(2, "agent at work", "agents at work"), "2 агента работают");
-        assert_eq!(plural(5, "day", "days"), "5 дней");
         assert_eq!(plural(3, "a thing", "things"), "3 things");
-        assert_eq!((span(4 * 3600 + 13 * 60), exact(90)), ("4ч 13м".into(), "1м 30с".into()));
+        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "czwartek, 24 grudnia");
+        assert_eq!(month_year(crate::date::Date::new(2026, 12, 24)), "Grudzień 2026 r.");
+        assert_eq!((tr("Settings"), tr("A missing translation")), ("Ustawienia", "A missing translation"));
+        assert!(known("Settings") && !known("A missing translation"));
+        assert_eq!((language_code(), tag()), ("pl", "pl"));
+        assert!(decimal_comma());
+        assert_eq!((percent(50), span(4 * 3600 + 13 * 60), exact(90)), ("50 %".into(), "4g 13min".into(), "1min 30s".into()));
 
         set_language("klingon");
         assert_eq!(language_code(), "en");
     }
     #[test]
+    fn the_forms_of_a_number() {
+        let n = [0, 1, 2, 5, 11, 12, 14, 21, 22, 101, 111];
+        for (rule, forms) in [
+            ("@plural = one", [0; 11]),
+            ("@plural = one-other", [1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+            ("@plural = french", [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+            ("@plural = czech", [2, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2]),
+            ("@plural = polish", [2, 0, 1, 2, 2, 2, 2, 2, 1, 2, 2]),
+            ("@plural = east-slavic", [2, 0, 1, 2, 2, 2, 2, 0, 1, 0, 2]),
+        ] {
+            assert_eq!(n.map(|n| Head::parse(rule).rule.form(n)), forms, "{rule}");
+        }
+    }
+    #[test]
     fn the_system_language_and_the_choice() {
-        assert_eq!(["ru-RU", "pl", "PL_pl", "en-US", "plt-MG", ""].map(detect), ["ru", "pl", "pl", "en", "en", "en"]);
-        assert_eq!([resolve("auto", "pl"), resolve("ru", "pl"), resolve("klingon", "pl"), resolve("klingon", "klingon"), resolve("en", "pl")], ["pl", "ru", "pl", "en", "en"]);
-    }
-    #[test]
-    fn every_name_of_a_language_in_windows() {
-        let some = [
-            ("zh-CN", "zh-cn"),
-            ("zh-Hans-SG", "zh-cn"),
-            ("zh-TW", "zh-tw"),
-            ("zh-HK", "zh-tw"),
-            ("zh-Hant-MO", "zh-tw"),
-            ("pt-BR", "pt"),
-            ("pt-PT", "pt"),
-            ("es-MX", "es"),
-            ("de-AT", "de"),
-            ("ja-JP", "ja"),
-            ("sv-SE", "en"),
-        ];
-        for (name, code) in some {
-            assert_eq!(detect(name), code, "{name}");
-        }
-    }
-    #[test]
-    fn numbers_and_dates_of_other_languages() {
-        let _g = alone();
-        let d = crate::date::Date::new(2026, 12, 24);
-        let all = [
-            ("cs", "čtvrtek 24. prosince", "Prosinec 2026", "5 oken"),
-            ("de", "Donnerstag, 24. Dezember", "Dezember 2026", "5 Fenster"),
-            ("es", "jueves, 24 de diciembre", "Diciembre de 2026", "5 ventanas"),
-            ("hu", "december 24., csütörtök", "2026. december", "5 ablak"),
-            ("vi", "Thứ Năm, 24 tháng 12", "Tháng 12, 2026", "5 cửa sổ"),
-            ("ja", "12月24日 木曜日", "2026年12月", "5 個のウィンドウ"),
-            ("ko", "12월 24일 목요일", "2026년 12월", "창 5개"),
-            ("zh-cn", "12月24日 星期四", "2026年12月", "5 个窗口"),
-        ];
-        for (code, day, month, windows) in all {
-            set_language(code);
-            assert_eq!([long_date(d), month_year(d), plural(5, "window", "windows")], [day, month, windows].map(String::from), "{code}");
-        }
-        set_language("tr");
-        assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
-        set_language("fr");
-        assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
-        set_language("en");
+        assert_eq!(["pl", "PL_pl", "csb-PL", "en-US", "plt-MG", "sv-SE", ""].map(detect), ["pl", "pl", "pl", "en", "en", "en", "en"]);
+        assert_eq!([resolve("auto", "pl"), resolve("pl", "en"), resolve("klingon", "pl"), resolve("klingon", "klingon"), resolve("en", "pl")], ["pl", "pl", "pl", "en", "en"]);
     }
     #[test]
     fn catalogs_are_whole() {
@@ -483,7 +474,7 @@ mod tests {
             assert!(w.days.len() == 7 && w.days.iter().chain([&w.today, &w.tomorrow, &w.hours, &w.minutes, &w.seconds, &w.timer]).all(|p| !p.is_empty()), "{}: @add_", l.code);
             assert!(w.short.iter().all(|s| w.days.iter().any(|d| d.contains(s))) && w.at.iter().all(|a| w.joiners.contains(a)), "{}: @add_short or @add_at", l.code);
         }
-        let first = find("pl").unwrap().texts();
+        let first = LOCALES[1].texts();
         for l in LOCALES.iter().skip(1) {
             let c = l.texts();
             let mut lines = HashSet::new();
@@ -498,10 +489,13 @@ mod tests {
                     assert_eq!(key.matches("{}").count(), value.matches("{}").count(), "{}: placeholders: {key}", l.code);
                 }
             }
+            if l.source == SAMPLE {
+                continue;
+            }
             let (a, b): (HashSet<_>, HashSet<_>) = (c.one.keys().collect(), first.one.keys().collect());
-            assert_eq!(a, b, "{}: not the same texts as {}", l.code, "pl");
+            assert_eq!(a, b, "{}: not the same texts as {}", l.code, LOCALES[1].code);
             let (a, b): (HashSet<_>, HashSet<_>) = (c.forms.keys().collect(), first.forms.keys().collect());
-            assert_eq!(a, b, "{}: not the same forms as {}", l.code, "pl");
+            assert_eq!(a, b, "{}: not the same forms as {}", l.code, LOCALES[1].code);
         }
     }
 }

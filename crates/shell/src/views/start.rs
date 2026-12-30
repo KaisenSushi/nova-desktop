@@ -1,6 +1,7 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::Part;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
@@ -10,7 +11,6 @@ const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
-const CARD: f32 = 202.0;
 const LINE: f32 = 36.0;
 
 /// What is pinned in Start: the user's choice, or else the taskbar's pins.
@@ -56,9 +56,33 @@ fn start_folders_preserve_order_and_do_not_change_bar_pins() {
     assert_eq!(st.pins(), original);
 }
 
+#[cfg(test)]
+#[test]
+fn the_apps_scroll_alone_unless_there_is_no_room() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut st = State::new(Default::default(), look);
+    let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+    st.apps = (0..60).map(|i| smooth_platform::apps::App { id: i.to_string(), name: i.to_string(), ..Default::default() }).collect();
+    st.recent = vec![("a".into(), "a".into())];
+    let pin = |n: usize| Some((0..n).map(|i| i.to_string()).collect::<Vec<_>>());
+    st.cfg.bar.start_pins = pin(12);
+    assert_eq!(apps_alone(&st, room(&st, ctx)).map(f32::round), Some((2.4 * TILE).round()));
+    st.cfg.bar.start_pins = pin(30);
+    assert_eq!(apps_alone(&st, room(&st, ctx)), None, "too many pins: all of it scrolls");
+    st.cfg.bar.start_pins = pin(12);
+    assert_eq!(apps_alone(&st, room(&st, Ctx { h: 560.0, ..ctx })), None, "a low screen");
+    st.cfg.bar.start_pins = pin(30);
+    st.cfg.search.parts = vec![Part::Apps, Part::Recent];
+    assert!(apps_alone(&st, room(&st, ctx)).is_some(), "pins that are not shown do not count");
+    st.cfg.search.parts = vec![Part::Places, Part::Recent];
+    assert!(apps_alone(&st, room(&st, ctx)).is_none() && parts(&st).eq([Part::Places, Part::Recent]));
+    st.cfg.search.parts.clear();
+    assert!(size(&st, ctx).1 > 0.0);
+}
+
 /// The apps listed below the pins.
 fn listed(st: &State) -> &[smooth_platform::apps::App] {
-    if st.cfg.search.all_apps {
+    if st.cfg.search.parts.contains(&Part::Apps) {
         &st.apps
     } else {
         &[]
@@ -68,19 +92,47 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
+/// The same with and without a search: nothing jumps while one types.
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    if searching(st) {
-        let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
-        // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+    // The beginning of all apps, so that it is clear there is more below.
+    let list: f32 = parts(st).map(|p| match p {
+        Part::Pinned => 30.0 + pin_rows(st).min(MOST_PINS) as f32 * TILE,
+        Part::Apps => HEAD + 2.4 * TILE,
+        p => height(st, p),
+    }).sum();
+    // The card beside them: 200 above its lines, of which an app has up to six.
+    let results = 48.0 + 12.0 + (ROWS as f32 * ROW).max(200.0 + 6.0 * LINE) + 12.0 + 20.0;
+    (640.0, (PAD + (48.0 + 12.0 + list + 10.0 + 40.0).max(results) + PAD).min(ctx.h - 24.0))
+}
+
+const HEAD: f32 = 34.0;
+/// With more rows of pins than this, they and the apps are one list again.
+const MOST_PINS: usize = 3;
+fn pin_rows(st: &State) -> usize {
+    tiles(st).len().div_ceil(COLS).max(1)
+}
+/// The parts there is something to show for, from the top.
+fn parts(st: &State) -> impl Iterator<Item = Part> + '_ {
+    st.cfg.search.parts.iter().copied().filter(|p| match p {
+        Part::Apps => !st.apps.is_empty(),
+        Part::Recent => !st.recent.is_empty(),
+        _ => true,
+    })
+}
+/// All of a part, however long it is.
+fn height(st: &State, p: Part) -> f32 {
+    match p {
+        Part::Pinned => 30.0 + pin_rows(st) as f32 * TILE,
+        Part::Apps => HEAD + listed(st).len().div_ceil(COLS) as f32 * TILE,
+        Part::Recent => HEAD + recent(st).div_ceil(2) as f32 * 48.0,
+        Part::Places => HEAD + TILE,
     }
-    let pins = tiles(st).len().div_ceil(COLS).clamp(1, 3) as f32;
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+}
+/// How high the list of all apps is when it scrolls by itself, in a room `h` high. `None`: everything scrolls together.
+fn apps_alone(st: &State, h: f32) -> Option<f32> {
+    let others: f32 = parts(st).filter(|p| *p != Part::Apps).map(|p| height(st, p)).sum();
+    let left = h - others - HEAD;
+    (parts(st).any(|p| p == Part::Apps) && (!st.cfg.search.parts.contains(&Part::Pinned) || pin_rows(st) <= MOST_PINS) && left >= 1.4 * TILE).then_some(left)
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -98,11 +150,19 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    let list = 30.0
-        + tiles(st).len().div_ceil(COLS).max(1) as f32 * TILE
-        + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
-    ui.out.body = Some((a, list));
+    match apps_alone(st, a.h) {
+        Some(room) => {
+            for p in parts(st) {
+                if p == Part::Apps {
+                    heading(ui, &mut a, tr("All apps"));
+                    ui.out.body = Some((a.cut_top(room), height(st, p) - HEAD));
+                } else {
+                    part(ui, &mut a, p);
+                }
+            }
+        }
+        None => ui.out.body = Some((a, parts(st).map(|p| height(st, p)).sum())),
+    }
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
@@ -125,11 +185,7 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 fn recent(st: &State) -> usize {
-    if st.cfg.search.recent {
-        st.recent.len().min(6)
-    } else {
-        0
-    }
+    st.recent.len().min(6)
 }
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
@@ -141,9 +197,83 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
 
+/// The part that scrolls, see `apps_alone`. Its height is not known here, but that nothing else is drawn already is.
 pub fn body(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
+    let st = ui.st;
+    if apps_alone(st, room(st, ui.ctx)).is_some() {
+        return all_apps(ui, &mut a);
+    }
+    for p in parts(st) {
+        part(ui, &mut a, p);
+    }
+}
+/// What `draw` has for the parts, when the panel is as high as it wants to be.
+fn room(st: &State, ctx: Ctx) -> f32 {
+    crate::layout::popover(st, ctx, Rect::default(), size(st, ctx)).h - (PAD + 48.0 + 12.0 + 10.0 + 40.0 + PAD)
+}
+fn heading(ui: &mut Ui, a: &mut Rect, name: &str) {
+    ui.text(name, a.cut_top(HEAD).inset(6.0, 0.0), 13.0, 600, ui.c.dim);
+}
+fn part(ui: &mut Ui, a: &mut Rect, p: Part) {
+    match p {
+        Part::Pinned => pins(ui, a),
+        Part::Apps => {
+            heading(ui, a, tr("All apps"));
+            all_apps(ui, a);
+        }
+        Part::Recent => {
+            heading(ui, a, tr("Recent"));
+            recents(ui, a);
+        }
+        Part::Places => {
+            heading(ui, a, tr("Places"));
+            for ((glyph, name, to), r) in places().into_iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+                let q = r.inset(4.0, 3.0);
+                ui.spot(q, name, 16.0, Act::Url(to));
+                ui.sign(glyph, rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0), 28.0, ui.c.text);
+                ui.center(name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+            }
+        }
+    }
+}
+/// The folders everyone has.
+fn places() -> [(char, &'static str, String); COLS] {
+    let home = |name: &str, shell: &str| std::env::var("USERPROFILE").map(|h| format!("{h}\\{name}")).ok().filter(|p| std::path::Path::new(p).is_dir()).unwrap_or(shell.into());
+    [
+        ('\u{E8A5}', tr("Documents"), home("Documents", "shell:Personal")),
+        ('\u{E896}', tr("Downloads"), home("Downloads", "shell:Downloads")),
+        (g::PICTURE, tr("Pictures"), home("Pictures", "shell:My Pictures")),
+        ('\u{E714}', tr("Videos"), home("Videos", "shell:My Video")),
+        (g::SCREEN, tr("This PC"), "shell:MyComputerFolder".into()),
+        (g::DELETE, tr("Recycle Bin"), "shell:RecycleBinFolder".into()),
+    ]
+}
+fn all_apps(ui: &mut Ui, a: &mut Rect) {
+    for row in listed(ui.st).chunks(COLS) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            tile(ui, r, &app.id);
+        }
+    }
+}
+fn recents(ui: &mut Ui, a: &mut Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for row in st.recent[..recent(st)].chunks(2) {
+        let line = a.cut_top(48.0);
+        for (i, (name, path)) in row.iter().enumerate() {
+            // The pictures begin where those of the apps above do.
+            let x = line.x + line.w * (i as f32 / 2.0 + 0.5 / COLS as f32) - 20.0;
+            let mut r = rect(x - 8.0, line.y + 2.0, line.x + line.w * (i + 1) as f32 / 2.0 - 6.0 - x + 8.0, line.h - 4.0);
+            ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+            r.cut_left(8.0);
+            ui.picture(&IconRef::File(path.clone()), r.cut_left(26.0).center(26.0, 26.0));
+            r.cut_left(10.0);
+            ui.text(name, r, 12.5, 400, c.text);
+        }
+    }
+}
+fn pins(ui: &mut Ui, a: &mut Rect) {
+    let (st, c) = (ui.st, ui.c);
     let header = a.cut_top(30.0).inset(6.0, 0.0);
     if let Some(name) = &st.folder_view {
         let label = format!("‹  {}  /  {name}", tr("Pinned"));
@@ -174,31 +304,6 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
-    if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-        for row in st.recent[..recent(st)].chunks(2) {
-            let line = a.cut_top(48.0);
-            for (i, (name, path)) in row.iter().enumerate() {
-                // The pictures begin where those of the apps above do.
-                let x = line.x + line.w * (i as f32 / 2.0 + 0.5 / COLS as f32) - 20.0;
-                let mut r = rect(x - 8.0, line.y + 2.0, line.x + line.w * (i + 1) as f32 / 2.0 - 6.0 - x + 8.0, line.h - 4.0);
-                ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                r.cut_left(8.0);
-                ui.picture(&IconRef::File(path.clone()), r.cut_left(26.0).center(26.0, 26.0));
-                r.cut_left(10.0);
-                ui.text(name, r, 12.5, 400, c.text);
-            }
-        }
-    }
-    // The list takes a moment after the start.
-    if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-    }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
-        }
-    }
 }
 
 fn results(ui: &mut Ui, mut a: Rect) {
@@ -220,7 +325,10 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
     }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    let shown = ROWS.min((a.h / ROW) as usize);
+    // On a low screen not all of them fit: the chosen one is always among those that are seen.
+    let first = (st.selected + 1).saturating_sub(shown);
+    for (i, h) in st.results.iter().enumerate().skip(first).take(shown) {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 2.0);
         if i == st.selected {
@@ -234,7 +342,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             _ => Act::None,
         };
         let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
+        ui.picture(h.face(), r.cut_left(30.0).center(28.0, 28.0));
         r.cut_left(12.0);
         let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
         ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
@@ -249,9 +357,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
-    let file = matches!(h.icon, IconRef::File(_));
+    let file = matches!(h.face(), IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
-    match &h.icon {
+    match h.face() {
         IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
         i => ui.picture(i, pic.center(58.0, 58.0)),
     }
@@ -271,7 +379,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let bad = *gl == g::DELETE;
         ui.spot(r, l, 10.0, act.clone());
         r.cut_left(10.0);
-        ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
+        ui.p.icon(*gl, r.cut_left(18.0), 16.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);
         ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
     }

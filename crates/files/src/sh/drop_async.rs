@@ -112,7 +112,7 @@ mod async_drop_tests {
         assert_eq!(*ended.lock().unwrap(), vec![(E_FAIL, DROPEFFECT_NONE.0)]);
 
         // Valid HWND posts WM_DROP_TRANSFER immediately and defers EndOperation until transfer completion.
-        let cls = crate::w("RxDispatchDropTestWnd");
+        let cls = crate::w("NovaDispatchDropTestWnd");
         let inst = unsafe { GetModuleHandleW(std::ptr::null()) };
         unsafe {
             RegisterClassW(&WNDCLASSW {

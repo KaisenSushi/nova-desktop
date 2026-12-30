@@ -99,7 +99,7 @@ impl Menu {
                     }
                 }
             }
-            if failed { menu::item_off(m, 0, "", t!("История недоступна", "History unavailable", ar: "المحفوظات غير متوفرة", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", es: "Historial no disponible", uk: "Історія недоступна", fr: "Historique indisponible", de: "Verlauf nicht verfügbar", tr: "Geçmiş kullanılamıyor", pl: "Historia niedostępna")); }
+            if failed { menu::item_off(m, 0, "\u{E8B5}", t!("История недоступна", "History unavailable", ar: "المحفوظات غير متوفرة", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", es: "Historial no disponible", uk: "Історія недоступна", fr: "Historique indisponible", de: "Verlauf nicht verfügbar", tr: "Geçmiş kullanılamıyor", pl: "Historia niedostępna")); }
             let title = t!("Отменить восстановление", "Undo restore", ar: "التراجع عن الاستعادة", tw: "復原還原動作", zh: "撤销恢复", es: "Deshacer restauración", uk: "Скасувати відновлення", fr: "Annuler la restauration", de: "Wiederherstellung rückgängig machen", tr: "Geri yüklemeyi geri al", pl: "Cofnij przywrócenie");
             if self.undo.is_some() { menu::item(m, UNDO as usize, "\u{E7A7}", title, false); }
             else { menu::item_off(m, UNDO as usize, "\u{E7A7}", title); }
@@ -122,7 +122,7 @@ impl Menu {
         });
         match result {
             Err(e) => report(h, e),
-            Ok(()) if id == SAVE => _ = crate::ask_box::message(h, t!("Расположение значков сохранено.", "Icon layout saved.", ar: "حُفظ تخطيط الرموز.", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", es: "Disposición de iconos guardada.", uk: "Розташування значків збережено.", fr: "Disposition des icônes enregistrée.", de: "Symbolanordnung gespeichert.", tr: "Simge düzeni kaydedildi.", pl: "Zapisano układ ikon."), "Smooth Desktop", MB_OK | MB_ICONINFORMATION),
+            Ok(()) if id == SAVE => _ = crate::ask_box::message(h, t!("Расположение значков сохранено.", "Icon layout saved.", ar: "حُفظ تخطيط الرموز.", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", es: "Disposición de iconos guardada.", uk: "Розташування значків збережено.", fr: "Disposition des icônes enregistrée.", de: "Symbolanordnung gespeichert.", tr: "Simge düzeni kaydedildi.", pl: "Zapisano układ ikon."), "Nova Desktop", MB_OK | MB_ICONINFORMATION),
             Ok(()) => {
                 desk::relayout(list);
                 if let Err(e) = Store::local().and_then(|s| {

@@ -208,7 +208,7 @@ pub(super) unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
 pub(super) unsafe fn choose(h: HWND, file: &Path) {
     let first: Vec<App> = merge(vec![enum_handlers(file, ASSOC_FILTER_RECOMMENDED).into_iter().map(|(a, _)| a).collect()]);
     let inbox = Arc::new(Mutex::new(None));
-    let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxChooseApp"));
+    let (inst, class) = (GetModuleHandleW(ptr::null()), w("NovaChooseApp"));
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
     let (ui_font, glyph_font) = (ui::font(14, 400, ui_face()), ui::font(16, 400, winrust_common::style::icon_face()));

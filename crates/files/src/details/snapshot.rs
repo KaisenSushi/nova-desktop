@@ -152,6 +152,11 @@ pub(super) fn btn_rect(cr: RECT) -> RECT {
     RECT { left: pad, top, right, bottom: top + bh }
 }
 
+/// The colours changed, and Nova's icons with them.
+pub(crate) fn forget_icon() {
+    if let Some((_, _, old)) = ICON.take() { if old != 0 { unsafe { DeleteObject(old as HGDIOBJ); } } }
+}
+
 /// The built-in HBITMAP of image-list icon `icon` at `px` pixels (cached for the one shown, uncached in desk_icons).
 unsafe fn icon_bmp(icon: i32, px: i32) -> HBITMAP {
     if icon < 0 { return ptr::null_mut(); }

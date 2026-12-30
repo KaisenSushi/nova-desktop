@@ -216,7 +216,7 @@ fn title() -> &'static str { t!("Новый ярлык", "New shortcut", ar: "ا
 /// Asks for a new shortcut in `dir` and makes it. Modal: `h` is disabled meanwhile. Returns the file made, None when cancelled.
 pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
     if let Some(open) = DLG.with_borrow(|d| d.as_ref().map(|d| d.win)) { SetForegroundWindow(open); return None; } // the desktop stays usable behind it
-    let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxNewShortcut"));
+    let (inst, class) = (GetModuleHandleW(ptr::null()), w("NovaNewShortcut"));
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
     let (style, ex) = (WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME);

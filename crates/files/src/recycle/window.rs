@@ -2,7 +2,7 @@
 
 use super::follow;
 use super::paint::{draw, enabled, label, paint, sort};
-use super::ui::{apply, command, create, drop_big_icon, hit, invalidate_header, layout, reload, selected, style_edit};
+use super::ui::{apply, command, create, hit, invalidate_header, layout, reload, selected, style_edit};
 use super::*;
 #[cfg(test)]
 use super::paint::matches;
@@ -39,7 +39,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 ALL.set(all);
                 LOADING.set(false);
                 KillTimer(h, TIMER_LOAD);
-                drop_big_icon(); // full / empty may have changed
                 apply(h);
                 if MISSED.replace(false) { follow::refresh(h); }
             }

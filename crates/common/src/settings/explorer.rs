@@ -216,7 +216,7 @@ pub fn explorer_ready() -> bool {
 /// Windows starts Explorer as the shell: at sign-in, and again at once when it crashes or is killed (Winlogon restarts it),
 /// unless rs-shell replaces it (ReplaceExplorer) or another shell is configured.
 pub fn explorer_comes() -> bool {
-    (crate::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") != Some(1) || crate::reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))
+    (crate::reg::get_dword(r"HKCU\Software\Nova Desktop\Shell", "ReplaceExplorer") != Some(1) || crate::reg::get_dword(r"HKCU\Software\Nova Desktop\Shell", "NativeDesktop") == Some(1))
         && explorer_is_configured_shell()
 }
 
@@ -238,8 +238,8 @@ pub fn wait_for_explorer(max: Duration) -> bool {
     if already_up {
         return true;
     }
-    let replace = crate::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1);
-    let native = crate::reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1);
+    let replace = crate::reg::get_dword(r"HKCU\Software\Nova Desktop\Shell", "ReplaceExplorer") == Some(1);
+    let native = crate::reg::get_dword(r"HKCU\Software\Nova Desktop\Shell", "NativeDesktop") == Some(1);
     if !should_wait_for_explorer(already_up, replace, native, explorer_is_configured_shell()) {
         return false;
     }
@@ -258,7 +258,7 @@ pub(super) fn has_desktop(p: u32) -> bool {
     proc::cmdline(p).is_some_and(|c| c.contains("--desktop"))
 }
 
-pub(super) const LENT: &str = "Local\\WinRust-ExplorerLent";
+pub(super) const LENT: &str = "Local\\Nova-ExplorerLent";
 
 /// True while a Settings page holds Explorer as the shell (rs-shell must not raise our desktop then: a desktop raised under it
 /// leaves Settings cloaked, and Explorer stays forever waiting for a window that never shows). A named object, set before our

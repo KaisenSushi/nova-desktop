@@ -89,7 +89,7 @@ pub fn save(prefs: StartPrefs) -> bool {
 fn changed_message() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
     *MSG.get_or_init(|| unsafe {
-        let name: Vec<u16> = "WinRust.StartMenuChanged\0".encode_utf16().collect();
+        let name: Vec<u16> = "Nova.StartMenuChanged\0".encode_utf16().collect();
         windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(name.as_ptr())
     })
 }

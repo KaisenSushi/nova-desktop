@@ -191,8 +191,8 @@ pub fn reload() {
 
 fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
-    // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
-    let name = std::env::var("WINRUST_STYLE").ok().or_else(|| read_file("style.txt"));
+    // NOVA_STYLE overrides the file for this process only (to look at a style without switching every window)
+    let name = std::env::var("NOVA_STYLE").ok().or_else(|| read_file("style.txt"));
     store(Style::parse(&name.unwrap_or_default()));
 }
 
@@ -234,7 +234,7 @@ pub fn msg() -> u32 {
     static M: AtomicU32 = AtomicU32::new(0);
     match M.load(Relaxed) {
         0 => {
-            let n: Vec<u16> = "WinRustStyleChanged\0".encode_utf16().collect();
+            let n: Vec<u16> = "NovaStyleChanged\0".encode_utf16().collect();
             let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
             M.store(m, Relaxed);
             m
@@ -246,7 +246,7 @@ pub fn msg() -> u32 {
 /// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
 pub fn bar_settings_msg() -> u32 {
     static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW("NovaBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
 }
 
 #[cfg(test)]

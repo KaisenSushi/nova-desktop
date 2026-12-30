@@ -38,6 +38,8 @@ pub struct Thumbs {
     shown: Vec<Pic>,
     /// Fading, and until when.
     going: Vec<(Pic, Instant)>,
+    /// Wanted, but the window manager had no picture of them.
+    missing: Vec<isize>,
     /// Where the glass is heading, and the point it opened out of.
     to: (f32, f32),
     from: (f32, f32),
@@ -144,7 +146,14 @@ struct Pic {
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![], going: vec![], to: (0.0, 0.0), from: (0.0, 0.0) }
+        Thumbs { win: HWND(win as _), tree: None, shown: vec![], going: vec![], missing: vec![], to: (0.0, 0.0), from: (0.0, 0.0) }
+    }
+    pub fn missing(&self) -> &[isize] {
+        &self.missing
+    }
+    /// Nothing is shown, not even something on its way out.
+    pub fn idle(&self) -> bool {
+        self.shown.is_empty() && self.going.is_empty()
     }
     pub fn healthy(&self) -> bool {
         self.tree.as_ref().is_none_or(Tree::valid)
@@ -187,6 +196,7 @@ impl Thumbs {
         }
         let by = (path.to.0 - self.to.0, path.to.1 - self.to.1);
         let mut old = std::mem::take(&mut self.shown);
+        self.missing.clear();
         for (source, at) in list {
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
             // pixels may have changed its size by one.
@@ -210,6 +220,9 @@ impl Thumbs {
                     p
                 }
             };
+            if pic.is_none() {
+                self.missing.push(*source);
+            }
             self.shown.extend(pic);
         }
         self.going = std::mem::take(&mut self.going).into_iter().map(|(p, t)| (p.moved(by), t)).collect();
@@ -235,6 +248,7 @@ impl Thumbs {
     }
     /// Fade out, together with the glass if that leaves too and shrinks to this part of its size.
     pub fn leave(&mut self, time: Duration, size: Option<f32>) {
+        self.missing.clear();
         if self.shown.is_empty() {
             return;
         }
@@ -268,6 +282,7 @@ impl Thumbs {
     }
     /// Take all away at once.
     pub fn clear(&mut self) {
+        self.missing.clear();
         if self.shown.is_empty() && self.going.is_empty() {
             return;
         }
@@ -298,7 +313,9 @@ impl Thumbs {
             let k = (at.w / w).min(at.h / h).min(1.0);
             let q = at.center((w * k).round(), (h * k).round());
             let q = rect(q.x.round(), q.y.round(), q.w, q.h);
-            let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
+            // The size is that of what is seen, but the picture begins at the edges around it that nobody sees.
+            let (l, t0) = hidden_edge(source, (size.cx, size.cy));
+            let whole = RECT { left: 0, top: 0, right: size.cx + 2 * l, bottom: size.cy + t0 + l };
             if let (Some(f), Some(t)) = (shared(), self.tree()) {
                 const ENABLE_3D: u32 = 0x400_0000;
                 let p = DWM_THUMBNAIL_PROPERTIES {
@@ -316,7 +333,7 @@ impl Thumbs {
                     let all = at.center(w * k, h * k);
                     let (x, y) = (all.x.max(at.x).round(), all.y.max(at.y).round());
                     let seen = rect(x, y, all.right().min(at.right()).round() - x, all.bottom().min(at.bottom()).round() - y);
-                    if let Ok(page) = place(t, &v, all, seen, k, radius) {
+                    if let Ok(page) = place(t, &v, all, seen, k, radius, (l as f32, t0 as f32)) {
                         let _ = DwmUnregisterThumbnail(plain);
                         return Some(Pic { source: src, at, fills: all, id, page: Some(page), off: (0.0, 0.0), born: Instant::now(), how });
                     }
@@ -352,6 +369,34 @@ impl Pic {
     }
 }
 
+/// How much there is on the left and above of what is seen of a window of that size.
+fn hidden_edge(w: HWND, seen: (i32, i32)) -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let mut r = RECT::default();
+        if IsIconic(w).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            if GetWindowPlacement(w, &mut p).is_err() {
+                return (0, 0);
+            }
+            if p.flags.contains(WPF_RESTORETOMAXIMIZED) {
+                let edge = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                return (edge, edge);
+            }
+            r = p.rcNormalPosition;
+        } else if GetWindowRect(w, &mut r).is_err() {
+            return (0, 0);
+        }
+        edge_of((r.right - r.left, r.bottom - r.top), seen)
+    }
+}
+/// As wide on the left as on the right and below; above only where it is maximized.
+fn edge_of(whole: (i32, i32), seen: (i32, i32)) -> (i32, i32) {
+    let l = (whole.0 - seen.0) / 2;
+    // Of another size than it had: nothing can be told from that.
+    if !(0..=40).contains(&l) { (0, 0) } else { (l, (whole.1 - seen.1 - l).clamp(0, l)) }
+}
+
 /// How large a window is shown. One with nearly the shape of its place fills it and loses a little at
 /// the edges, so that no strips stay empty beside it. Any other is shown whole.
 fn scale((w, h): (f32, f32), at: Rect) -> f32 {
@@ -365,7 +410,9 @@ fn scale((w, h): (f32, f32), at: Rect) -> f32 {
 }
 
 /// `at` is where all of the window would be, `seen` the part of that which is shown.
-fn place(t: &Tree, v: &IUnknown, at: Rect, seen: Rect, k: f32, radius: f32) -> Result<IDCompositionVisual2> {
+/// `edge`: how far into the picture that begins.
+fn place(t: &Tree, v: &IUnknown, at: Rect, seen: Rect, k: f32, radius: f32, edge: (f32, f32)) -> Result<IDCompositionVisual2> {
+    let at = at.offset(-edge.0 * k, -edge.1 * k);
     unsafe {
         let v: IDCompositionVisual2 = v.cast()?;
         let _ = v.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
@@ -418,6 +465,13 @@ mod tests {
         assert_eq!(scale((100.0, 60.0), at), 1.0);
     }
 
+    #[test]
+    fn the_edges_nobody_sees_are_found() {
+        assert_eq!(edge_of((900, 560), (886, 553)), (7, 0));
+        assert_eq!(edge_of((1936, 1037), (1920, 1021)), (8, 8));
+        assert_eq!(edge_of((500, 400), (500, 400)), (0, 0));
+        assert_eq!((edge_of((160, 28), (886, 553)), edge_of((1936, 1037), (886, 553))), ((0, 0), (0, 0)));
+    }
     #[test]
     fn the_curve_starts_fast_and_arrives() {
         assert!(eased(0.0) < 0.001 && eased(1.0) > 0.999);

@@ -206,7 +206,7 @@ fn edit_entry(from: HWND, dir: &Path, today: u32, edit: impl FnOnce(&mut [Folder
 
 pub(super) fn changed_msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
-    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustFoldersChanged").as_ptr()) })
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("NovaFoldersChanged").as_ptr()) })
 }
 
 /// A folder in a message to the other windows: each of them is a process of its own, so a path in memory does not reach it.
@@ -233,9 +233,12 @@ pub(super) fn default_view() -> (bool, i32) {
 /// Details saves size 0 (switched-to icons use `usual`); List keeps `(true, LIST_SIZE)`.
 fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if !thumbs && size == 0 { usual } else { size }) }
 
+/// How big the pictures on the tiles of This PC are at first.
+const TILES: i32 = 48;
+
 /// The order and view `dir` is shown in, in one cache lookup.
 /// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to that of
-/// the nearest folder above with one, else the one picked for all folders, else `default_view()`, This PC's to details.
+/// the nearest folder above with one, else the one picked for all folders, else `default_view()`, This PC's to tiles.
 pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) { let c = synced(); resolve(&c.v, &c.index, dir, default_view()) }
 
 fn resolve(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usual: (bool, i32)) -> ((usize, bool), (bool, i32)) {
@@ -243,7 +246,7 @@ fn resolve(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usual: (bool,
     let everywhere = idx.get(EVERYWHERE).filter(|_| !pc).map(|&i| &v[i]);
     let default_sort = everywhere.and_then(|f| f.sort).unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
     let own = idx.get(&norm(&dir.to_string_lossy())).map(|&i| &v[i]);
-    let default_v = if pc { (false, usual.1) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
+    let default_v = if pc { (true, TILES) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
     let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) });
     (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, default_v.1)))
 }
@@ -390,7 +393,7 @@ mod tests {
         let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (false, 96)).1, (true, 256));
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\a"), (false, 96)).1, (true, 256));
-        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (false, 96), "This PC keeps details");
+        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (true, TILES), "This PC keeps its tiles");
         entry(&mut v, r"C:\custom", 1).view = Some((false, 0));
         let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\custom"), (false, 96)).1, (false, 256), "per-folder view overrides global");
@@ -398,7 +401,7 @@ mod tests {
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (true, 96)).1, (false, 96), "global details keeps usual icon size");
         only_view(&mut v, 1, (true, viewmode::LIST_SIZE));
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (false, 96)).1, (true, viewmode::LIST_SIZE), "global list view applies everywhere");
-        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (false, 96), "This PC stays details even with global list view");
+        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (true, TILES), "This PC stays with its tiles even with global list view");
         assert_eq!(parse(&format(&v)), v);
     }
 

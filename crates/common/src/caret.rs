@@ -114,7 +114,7 @@ impl Caret {
     unsafe fn ground(&self, h: HWND) -> HWND { if self.ink.is_some() { GetParent(h) } else { h } }
     unsafe fn begin(&self, h: HWND) {
         if self.win.get().is_null() {
-            let class: Vec<u16> = "SmoothCaret\0".encode_utf16().collect();
+            let class: Vec<u16> = "NovaCaret\0".encode_utf16().collect();
             let c = WNDCLASSW { lpfnWndProc: Some(bar), lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
             RegisterClassW(&c);
             self.win.set(CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, class.as_ptr(), ptr::null(), WS_CHILD, 0, 0, 1, 1, self.ground(h), ptr::null_mut(), ptr::null_mut(), ptr::null()));

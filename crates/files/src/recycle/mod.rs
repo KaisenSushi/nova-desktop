@@ -45,7 +45,6 @@ thread_local! {
     pub(super) static LIST: Cell<HWND> = const { Cell::new(ptr::null_mut()) };
     pub(super) static HOT: Cell<usize> = const { Cell::new(0) }; // header button under the pointer, 0: none
     pub(super) static FONTS: Cell<[isize; 4]> = const { Cell::new([0; 4]) }; // title, body, small, glyphs
-    pub(super) static BIG_ICON: Cell<isize> = const { Cell::new(0) };
 }
 
 /// A `$I` file: u64 version (1 up to Windows 8, 2 since Windows 10), u64 size, u64 FILETIME of the deletion, then the

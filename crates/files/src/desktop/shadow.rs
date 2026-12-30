@@ -39,7 +39,7 @@ pub(crate) fn init() {
 
 pub(crate) fn changed_msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
-    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustDeskShadowChanged").as_ptr()) })
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("NovaDeskShadowChanged").as_ptr()) })
 }
 
 pub(crate) fn label() -> &'static str {
@@ -75,7 +75,7 @@ unsafe fn refresh_desktop(h: HWND, list: HWND) {
     if !h.is_null() { InvalidateRect(h, ptr::null(), 1); }
 }
 
-/// Reloads `ListviewShadow` on `WM_SETTINGCHANGE` or `WinRustDeskShadowChanged` and repaints if changed (or forced).
+/// Reloads `ListviewShadow` on `WM_SETTINGCHANGE` or `NovaDeskShadowChanged` and repaints if changed (or forced).
 pub(crate) unsafe fn sync_desktop(h: HWND, list: HWND, force: bool) {
     if reload() || force {
         refresh_desktop(h, list);

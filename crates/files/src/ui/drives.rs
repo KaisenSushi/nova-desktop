@@ -155,7 +155,7 @@ static FIRST: std::sync::Mutex<Option<std::sync::mpsc::Receiver<Vec<Drive>>>> = 
 pub(crate) fn read_ahead() {
     let (tx, rx) = std::sync::mpsc::channel();
     let work = move || {
-        with_com(|| { own_icon(&w("C:\\")); let _ = tx.send(drive_inventory()); });
+        with_com(|| { crate::signs::learn(); own_icon(&w("C:\\")); let _ = tx.send(drive_inventory()); });
     };
     if std::thread::Builder::new().name("drives".into()).spawn(work).is_ok() { *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx); }
 }
@@ -260,6 +260,7 @@ fn sizes_arrived(sizes: &[(String, (u64, u64))]) -> bool {
         }
     });
     nav_dirty();
+    super::home::refresh();
     true
 }
 

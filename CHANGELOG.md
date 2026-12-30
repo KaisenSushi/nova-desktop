@@ -1,3 +1,58 @@
+## 0.1.0
+
+Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e3cefb2), since 30 December 2026.
+
+- A name, settings folder, window names, registry keys and tasks of its own: it can run beside Smooth Desktop.
+- Updates come only from the button *Check for updates*. Nothing is looked for, fetched or put in place by itself.
+- Three blocks: pinned icons on the left, Start and the apps in the middle of the screen, the clock and the status on the right. Anything can be
+  dragged to any block.
+- With a maximised window the blocks become one bar, solid or of glass.
+- Corners of any size, for the bar and for the panels. On the Start button four squares in the colour of the text, the logo of Nova, or a
+  picture of your own. A line under open apps.
+- No greeting by default. The volume and what cannot wait come up above the clock.
+- New for the bar: how busy the graphics card is.
+- Black and white: two plain themes, black unless white is chosen. Glass, borders, text, quiet text and highlights can each be changed,
+  and text that could not be read is changed until it can.
+- The file explorer is laid out like that of Windows 11, in the same colours: tabs on the title bar, the address beside a search box, the
+  commands below, and the drives as tiles. Its menus have an icon on every line.
+- Search learns: what is opened often comes first, and what was picked for the same letters. It fades, stays in one file on this computer, and can
+  be cleared or switched off.
+- Everything in the settings of Windows is found, from its own list, instead of 24 pages.
+- `f`, `s`, `a` and a space, or `>`, search only files, settings, apps or commands. What is searched, in which folders, and what is left out can be
+  chosen.
+- Start: all apps scroll in their own place, and its parts can be moved and hidden. New: places such as Documents and Downloads.
+- The Run window in the look of Nova.
+- No welcome screen: it starts, and that is it.
+- Previews: a minimized window shows its picture and not only an icon. The windows of an app stand side by side in their own shapes and in a fixed order,
+  get smaller when they are many, and then have pages. Pointing at one shows the window in full size where it is.
+- Quick settings: brightness only on laptops, and the Control Panel and the Task Manager instead of Cast and Accessibility. Without Bluetooth
+  its place goes to the clipboard.
+- The file window begins with Home: the folders of Quick access, the drives with their space, and the files opened last, where Windows keeps a
+  list of them. A new tab begins there too.
+- Tabs that go over into the bar below them, New, Sort, View and Share, no lines, details only when asked for, and a thin scrollbar of its own.
+- Restart to BIOS in the power menu, and a power screen for those who want it. A note where the notification service of Windows is off.
+- Permanent mode: the rescue script changes only what is Nova's, never restarts twice, and leaves other shells and other users alone. A bar
+  that crashes or hangs is started again. Ending the shell in the Task Manager, or a shutdown that is called off, leaves nobody without a
+  desktop. With UAC off Explorer comes back with all its rights. The Control Panel opens. `--setup` does all of it without a question.
+- Icons of its own, drawn for Nova: thin lines, sides that lean like the N of the logo, and one part in the highlight colour. In the bar,
+  the panels, the search and the file explorer, for folders, drives and the bin, and for the parts of Windows such as the Control Panel,
+  the Task Manager and the Registry Editor. Other apps keep their icons.
+- Folders show their icon instead of the preview of Windows, and the file window stays glass while it is moved.
+- The outline for the keyboard no longer stays behind on the bar when a panel closes.
+- Live pictures show all of a window; seven pixels at its right edge were missing.
+- The Task Manager is the one of Windows again, and is never replaced.
+- Three materials, each in black and in white: frosted glass that is black instead of grey, liquid glass with light on its edges, and solid colours.
+  The file window follows, in white too.
+- A snipping tool: drag an area, click a window, take the screen, or freeze it and draw. Pen, marker, arrow, box and blur, with undo, copy and save.
+- Eight pages of settings instead of ten, in groups, without what was there twice or hardly ever used.
+- Icons as large as those of Windows.
+- Search in Start keeps the size of Start, and quick search opens once: nothing jumps while typing. Animations are calm, jumpy or none.
+- Maximised windows that did not follow the bar are fitted to it, and the joined bar has no line at its edge.
+- English only for now. A language still is one file.
+- Removing Nova never undoes the permanent mode of Smooth Desktop.
+
+# Smooth Desktop, up to 1.0.5
+
 # Changes
 
 ## 1.0.5

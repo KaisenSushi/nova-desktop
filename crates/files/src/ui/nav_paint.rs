@@ -44,13 +44,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
         let under = pane_rows(n, cr.bottom, NAVSCROLL.get()).find(|(i, it, _)| hot == *i as i32 && !it.path.as_os_str().is_empty()).map(|(_, it, y)| (y + NAVSCROLL.get(), nav_h(it)));
         if let Some((y, h, lit)) = glide_over(under) {
             let y = y - NAVSCROLL.get() as f32;
-            fill(dc, rc(sc(8), y.round() as i32 + sc(2), right, (y + h).round() as i32 - sc(2)), mix(pal().bg, pal().hover, lit), sc(10));
+            fill_clear(dc, rc(sc(8), y.round() as i32 + sc(2), right, (y + h).round() as i32 - sc(2)), mix(pal().bg, pal().hover, lit), sc(20));
         }
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
-        let docked = docked_drives(n, cr.bottom, NAVSCROLL.get()).is_some();
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
-            // the drives stay in sight while the rows above scroll: a line where those go under
-            if docked && this_pc(&it.path) { fill(dc, rc(sc(8), y - sc(4), right, y - sc(4) + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
                 paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
                 continue;
@@ -59,18 +56,18 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let r = rc(sc(8), y, right, y + hgt);
             let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
             let p = press_t(5000 + i as i32);
-            if ta > 0.01 || p > 0.0 { fill(dc, rc(r.left, r.top + sc(2), r.right, r.bottom - sc(2)), mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
+            if ta > 0.01 || p > 0.0 { fill_clear(dc, rc(r.left, r.top + sc(2), r.right, r.bottom - sc(2)), mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(20)); }
             let label = labels::color(&it.path);
             let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
-            // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
-            let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon));
+            // Windows' coloured icons only when they are switched on, else a glyph
+            let own = DRIVES.with_borrow(|d| d.iter().find(|d| nav_icons::on() && Path::new(&d.root) == it.path).map(drive_icon));
             let icon = own.unwrap_or_else(|| if inset > 0 { -1 } else { nav_icons::icon(&it.path) });
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
                 ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-                ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
+                crate::signs::draw(himl, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2);
             } else {
                 SelectObject(dc, f_glyph);
                 let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
@@ -99,10 +96,9 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             }
         }
     });
-    nav_bar::paint(dc, &cr);
+    nav_bar::paint(dc, &cr, hot >= 0);
     let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());
-    let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
-    fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
+    if grip > 0.01 { fill(dc, rc(cr.right - sc(2).max(2), 0, cr.right, cr.bottom), mix(pal().bg, pal().accent, grip), 0); } // the splitter shows where the pointer is on it
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
@@ -270,7 +266,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
-                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
+                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), at);
                 }
             }
         }

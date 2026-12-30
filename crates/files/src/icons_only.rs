@@ -43,7 +43,7 @@ pub(crate) fn reload() -> bool {
 /// Registered broadcast message so every open rust-explorer window and `--desktop` sync immediately.
 pub(crate) fn msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
-    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustIconsOnlyChanged").as_ptr()) })
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("NovaIconsOnlyChanged").as_ptr()) })
 }
 
 fn broadcast() {

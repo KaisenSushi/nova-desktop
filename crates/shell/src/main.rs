@@ -8,7 +8,6 @@ mod guard;
 mod icons;
 mod input;
 mod install;
-mod instead;
 mod intercept;
 mod jobs;
 mod layout;
@@ -18,7 +17,9 @@ mod permanent;
 mod pick;
 mod render;
 mod search;
+mod draw;
 mod snip;
+mod start;
 mod state;
 mod surface;
 mod take;
@@ -35,14 +36,15 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
 
-const HELP: &str = "smooth-desktop [option]
+const HELP: &str = "nova-desktop [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
-  --files [path]  the file manager
-  --tasks       the task manager
+  --nova-files [path]  the file manager
   --quit        end the running copy
   --restore     bring the Windows taskbar and Explorer's folders back
   --install     copy to your programs, with a shortcut
+  --setup       install, and be the desktop of Windows from the next sign-in on, without a question.
+                Ends with 0 when all is done; what else it ends with is in docs/SETUP.md
   --uninstall   remove that copy
   --keys-install, --keys-remove
                 also answer the keys over programs that run as administrator (asks for one)
@@ -63,6 +65,9 @@ fn main() {
         }
         permanent::INTERCEPT => return intercept::asked(),
         permanent::SHELL => return wrapper::be(),
+        // In two steps, so that "End process tree" does not reach the second.
+        wrapper::GUARD => return guard::spawn(wrapper::WATCH, arg(1).parse().unwrap_or(0)),
+        wrapper::WATCH => return wrapper::watch(arg(1).parse().unwrap_or(0)),
         autostart::FLAG => return autostart::run(),
         permanent::ON => std::process::exit(permanent::turn_on(arg(1)) as i32),
         permanent::OFF => std::process::exit(permanent::turn_off() as i32),
@@ -78,8 +83,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Some(part) = [parts::FILES, parts::TASKS].into_iter().find(|p| *p == first) {
-        return parts::be(part);
+    if first == parts::FILES {
+        if arg(1) == "--desktop" && shell::active() {
+            wrapper::last(0x110);
+        }
+        return parts::be();
     }
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
@@ -105,14 +113,15 @@ fn main() {
         }
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), args.get(3..).unwrap_or_default()),
         "--keys" => win::keys_above(),
-        instead::FLAG => instead::asked(&args[1..]),
-        // asked for by the line above, with the rights that the one of Windows needs
-        "--real-taskmgr" => {
-            rtaskmgr_win32::real_taskmgr(&args[1..].join(" "), false);
-        }
+        // The first word is the program that was asked for.
+        start::OLD_TASKMGR => start::taskmgr(&args.get(2..).unwrap_or_default().join(" "), true),
+        // The shell of an earlier version, which stays until an administrator renews it, asks for its task manager so.
+        "--tasks" => start::taskmgr("", true),
+        start::TASKMGR => start::taskmgr(&args[1..].join(" "), false),
         "--keys-install" => end(install::keys_install()),
         "--keys-remove" => end(install::keys_remove()),
         "--install" => end(install::install()),
+        "--setup" => std::process::exit(install::setup() as i32),
         "--uninstall" => end(install::uninstall()),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
@@ -124,6 +133,9 @@ fn main() {
 }
 
 fn run(trial: bool) {
+    if shell::active() {
+        wrapper::last(0x110);
+    }
     let since = Instant::now();
     while !guard::alone() {
         // The other copy may be about to end. Then this one takes its place.
@@ -133,14 +145,14 @@ fn run(trial: bool) {
             _ => std::thread::sleep(Duration::from_millis(50)),
         }
     }
+    // What the bar asks of the file manager is kept in our folder too, not in the one WinRust uses.
+    winrust_common::home::set(util::data_dir().join("apps"));
     let var = |k: &str| std::env::var(k).ok();
-    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
+    let screens = var("NOVA_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
+    let how = app::Run { trial, hands_off: var("NOVA_TEST").is_some(), screens };
     if !trial && !shell::active() {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
-        install::renamed();
-        std::thread::spawn(install::renamed_autostart);
         guard::start();
     }
     let before = std::panic::take_hook();

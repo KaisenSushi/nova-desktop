@@ -25,7 +25,7 @@ use windows_sys::Win32::{
     }},
 };
 
-const CLASS: &str = "RxProgress";
+const CLASS: &str = "NovaProgress";
 const PROGRESS_STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const TIMER: usize = 1;
 const WAIT: Duration = Duration::from_millis(350); // see `show`

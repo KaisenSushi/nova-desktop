@@ -1,4 +1,5 @@
-//! The title bar of our windows, painted by ourselves: that of Windows has buttons of 46x29, newer programs 46x32.
+//! The title bar of our windows, painted by ourselves: that of Windows has buttons of 46x29. Ours is as high as the row of
+//! tabs that lies on it.
 //! It is the top of the client area, `height` tall: what is in the window begins below it. Moving, sizing, the window
 //! menu, snap layouts, the shadow and the round corners are still those of Windows.
 use std::cell::RefCell;
@@ -12,7 +13,7 @@ use windows_sys::Win32::{
 
 /// The line at the top and the buttons, at 100 %.
 const LINE: i32 = 1;
-const BUTTON: (i32, i32) = (46, 32);
+const BUTTON: (i32, i32) = (46, 40);
 const ID: usize = 0x5344;
 
 #[derive(Clone, Copy, Default)]
@@ -74,6 +75,12 @@ pub fn height(h: HWND) -> i32 {
         px(h, BUTTON.1) + if IsZoomed(h) != 0 { 0 } else { px(h, LINE) }
     }
 }
+/// Where the window may put something of its own on the title bar: how far below the top it begins, and how much the
+/// buttons take on the right. `None`: there is no title bar of ours.
+pub fn room(h: HWND) -> Option<(i32, i32)> {
+    let tall = height(h);
+    (tall > 0).then(|| unsafe { (tall - px(h, BUTTON.1), 3 * px(h, BUTTON.0)) })
+}
 /// Not in full screen, where the window has no title bar, and not as an icon.
 unsafe fn ours(h: HWND) -> bool {
     unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION }
@@ -101,18 +108,6 @@ unsafe fn font(name: &str, size: i32, quality: u32) -> HFONT {
     let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
     unsafe { CreateFontW(-size, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, quality, 0, name.as_ptr()) }
 }
-unsafe fn icon(h: HWND) -> HICON {
-    unsafe {
-        for which in [ICON_SMALL, ICON_SMALL2, ICON_BIG] {
-            let i = SendMessageW(h, WM_GETICON, which as usize, 0);
-            if i != 0 {
-                return i as HICON;
-            }
-        }
-        GetClassLongPtrW(h, GCLP_HICONSM) as HICON
-    }
-}
-
 unsafe fn paint(h: HWND) {
     unsafe {
         if !ours(h) || IsWindowVisible(h) == 0 {
@@ -169,23 +164,12 @@ unsafe fn paint(h: HWND) {
             }
             SelectObject(mem, before);
             DeleteObject(f as HGDIOBJ);
-            let size = px(h, 16);
-            let mid = tall - px(h, BUTTON.1) / 2;
-            let (ic, mut x) = (icon(h), px(h, 9));
-            if !ic.is_null() {
-                DrawIconEx(mem, x, mid - size / 2, ic, size, size, 0, null_mut(), DI_NORMAL);
-                x += size + px(h, 6);
-            }
-            let mut text = [0u16; 512];
-            let n = GetWindowTextW(h, text.as_mut_ptr(), 512);
-            let f = font("Segoe UI", px(h, 12), CLEARTYPE_QUALITY as u32);
-            let before = SelectObject(mem, f as HGDIOBJ);
-            SetTextColor(mem, ink);
-            let mut r = RECT { left: x, top: mid - px(h, 12), right: all[0].1.left - px(h, 8), bottom: mid + px(h, 12) };
-            DrawTextW(mem, text.as_ptr(), n, &mut r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-            SelectObject(mem, before);
-            DeleteObject(f as HGDIOBJ);
-            BitBlt(dc, 0, 0, w, tall, mem, 0, 0, SRCCOPY);
+            GdiFlush();
+            crate::backbuf::veiled(std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * tall) as usize), crate::backbuf::veil());
+            // The rest of the bar has the tabs on it, which paint themselves.
+            let from = all[0].1.left;
+            BitBlt(dc, 0, 0, w, px(h, LINE), mem, 0, 0, SRCCOPY);
+            BitBlt(dc, from, 0, w - from, tall, mem, from, 0, SRCCOPY);
             SelectObject(mem, old);
             DeleteObject(bmp as HGDIOBJ);
         }
@@ -210,7 +194,6 @@ unsafe fn hit(h: HWND, l: LPARAM, given: LRESULT) -> LRESULT {
         }
         match on {
             Some(b) => b as LRESULT,
-            None if p.x < px(h, 28) => HTSYSMENU as LRESULT,
             None => HTCAPTION as LRESULT,
         }
     }

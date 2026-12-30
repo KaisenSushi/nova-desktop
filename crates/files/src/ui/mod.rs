@@ -33,6 +33,8 @@ mod drives;
 mod nav_sections;
 pub(crate) mod drive_tiles;
 mod nav_bar;
+pub(crate) mod home;
+pub(crate) mod list_bar;
 mod nav_layout;
 mod nav_paint;
 pub(crate) mod nav_icons;
@@ -40,7 +42,7 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
-pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
+pub use frame::{dark_mode, dark_title, glass, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
@@ -66,7 +68,7 @@ pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
 pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
-pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
+pub use nav_pins::{nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
 pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_path};
 pub(crate) use drives::*;
@@ -80,14 +82,18 @@ pub(crate) use chrome::proc;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
 pub use winrust_common::style::{pal, ui_face};
-// sunk surfaces: darker than the window on the dark styles, white on the light one
-// a background the user picked is used as is: darkened, a white one turned grey (#355)
-pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
-pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
-pub fn pill() -> u32 { if own_bg() { mix(pal().bg, pal().text, 0.06) } else if winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
+/// The whole window is one surface.
+pub fn listbg() -> u32 { pal().bg }
+pub fn pill() -> u32 { if winrust_common::style::style().light() { pal().bg } else { mix(pal().bg, pal().text, 0.11) } }
+/// Behind the address and the commands, and the tab they belong to: a little above the page.
+pub(crate) fn bar() -> u32 { mix(pal().bg, pal().text, 0.06) }
+/// A button on it under the pointer.
+pub(crate) fn lift() -> u32 { mix(pal().bg, pal().text, 0.13) }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
-pub const CHROME_H: i32 = 88;
+pub const CHROME_H: i32 = TAB_ROW + 88;
+pub(crate) const SHOWN_CMDS: i32 = 5; // the others are under More
+pub(crate) const TAB_ROW: i32 = 40; // as high as the title bar it lies on
 pub const STATUS_H: i32 = 26;
 pub(crate) const LIST_MARGIN: i32 = 2; // before Name and at the right edge of grouped icon views
 
@@ -107,6 +113,8 @@ pub(crate) const NEW: i32 = 9; // the New button with its drop-down
 pub(crate) const SIDE: i32 = 16; // the details pane on / off
 pub(crate) const TABS_PREV: i32 = 17; // scroll overflowing tabs left
 pub(crate) const TABS_NEXT: i32 = 18; // scroll overflowing tabs right
+pub(crate) const SORT: i32 = 21; // how the list is sorted
+pub(crate) const SHARE: i32 = 22;
 pub(crate) const SCOPE: i32 = 20; // search scope chip inside the address pill
 pub(crate) const CMD: i32 = 30; // + 0..7: cut, copy, paste, rename, delete (Windows 11 command buttons), PowerShell, PowerShell as administrator
 pub(crate) const CMD_GLYPHS: [&str; 7] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "\u{E74D}", "\u{E756}", "\u{E7EF}"];
@@ -153,7 +161,10 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(chrome, dc);
-    Some((label, (tr.right + sc(18)).min(sc(150))))
+    let (wide, n) = ((tr.right + sc(18)).min(sc(150)), ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len())));
+    let mut cr = rc(0, 0, 0, 0);
+    GetClientRect(chrome, &mut cr);
+    chip_fits(&layout(cr.right, n.max(1)), wide).then_some((label, wide))
 }
 
 /// Folder of the path part `i` of the address pill.
@@ -183,12 +194,14 @@ thread_local! {
     pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // eased hover per element: (0..1, last update)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // something is still easing: paint another frame
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
+    pub(crate) static CHOSEN: Cell<bool> = const { Cell::new(false) }; // something in the list is
+    pub(crate) static LABEL_W: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // width of New, View, Details and Sort at this DPI and font
     pub(crate) static PRESS: Cell<(i32, u64)> = const { Cell::new((i32::MIN, 0)) };
     pub(crate) static BRUSH: Cell<isize> = const { Cell::new(0) }; // address box background
     pub(crate) static TIPWND: Cell<isize> = const { Cell::new(0) }; // the toolbar tooltip popup
     pub(crate) static TIPTEXT: RefCell<String> = const { RefCell::new(String::new()) };
     pub(crate) static TIPSIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // size of the tooltip popup's last text
-    pub(crate) static NEW_W: Cell<i32> = const { Cell::new(0) }; // width of the New button at this DPI and font
+    pub(crate) static BUTTONS_W: Cell<i32> = const { Cell::new(0) }; // what the buttons of the window take from the row of tabs
     pub(crate) static TABDRAG: Cell<Option<TabDrag>> = const { Cell::new(None) }; // a tab pressed on the bar: dragging reorders it, dragging out opens a window
     pub(crate) static REMOTE_HOVER: Cell<Option<usize>> = const { Cell::new(None) }; // slot shown while a tab dragged from another explorer window is over this one
 
@@ -203,7 +216,7 @@ pub fn init_scale() {
 }
 
 pub fn set_dpi(dpi: u32) {
-    if dpi != 0 { SCALE.set(dpi as f32 / 96.0); NEW_W.set(0); }
+    if dpi != 0 { SCALE.set(dpi as f32 / 96.0); LABEL_W.set([0; 4]); }
 }
 
 pub fn sc(v: i32) -> i32 { (v as f32 * SCALE.get()).round() as i32 }

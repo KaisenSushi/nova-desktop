@@ -9,7 +9,6 @@ const MOST: usize = 100;
 /// Files for the list on screen, unless the user went on; `done` = no more to come.
 pub(crate) struct Recent { request: u32, rows: Vec<Row>, done: bool }
 
-pub(crate) fn recent_label() -> &'static str { t!("Недавние файлы", "Recent files", ar: "الملفات الأخيرة", ja: "最近使ったファイル", pt: "Arquivos recentes", zh: "最近使用的文件", es: "Archivos recientes", de: "Zuletzt verwendete Dateien", fr: "Fichiers récents", tr: "Son kullanılan dosyalar", tw: "最近使用的檔案", ko: "최근 파일", uk: "Нещодавні файли", pl: "Ostatnie pliki") }
 /// What the date column means here.
 pub(crate) fn opened_label() -> &'static str { t!("Дата открытия", "Last opened", ar: "آخر فتح", ja: "最後に開いた日時", pt: "Última abertura", zh: "上次打开时间", es: "Última apertura", de: "Zuletzt geöffnet", fr: "Dernière ouverture", tr: "Son açılma", tw: "上次開啟時間", ko: "마지막으로 연 날짜", uk: "Дата відкриття", pl: "Ostatnio otwarte") }
 
@@ -27,8 +26,8 @@ fn allowed_by(track: Option<u32>, show: Option<u32>, no_history: [Option<u32>; 2
 
 /// Shows the recent files in this tab; the folder it was in stays behind them, as with a search.
 pub(crate) fn show_recent(h: HWND) {
-    if !recent_allowed() { return ui::nav_refresh(); } // switched off since the pane was filled: the row goes
-    if in_zip() || sh::is_portable(&cur_dir()) { load(h, THIS_PC.into()); } // there every row is taken for a part of the archive or phone
+    ui::home::set_files(recent_allowed());
+    if !ui::home::files() { return show_rows(h, Vec::new(), false); } // the page says so
     let (request, hw) = (wm::NETWORK_NAV.bump(), h as isize);
     SORT_COL.store(1, Relaxed); // newest first; a folder brings its own order back
     SORT_ASC.store(false, Relaxed);
@@ -57,7 +56,15 @@ pub(crate) fn recent_answered(h: HWND, r: Recent) {
 }
 
 fn show_rows(h: HWND, rows: Vec<Row>, live: bool) {
-    prepare_search_list(h, ui::RECENT, rows, recent_label(), "", live);
+    prepare_search_list(h, ui::RECENT, rows, "", "", live);
+    let list = ST.with_borrow(|st| st.list);
+    listing::list_view(list, false);
+    unsafe {
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(h, &mut cr);
+        ui::layout_children(cr.right, cr.bottom); // the tiles stand above
+        ui::measure_columns(list, false);
+    }
     ui::place_edit(ST.with_borrow(|st| st.tab));
     ui::nav_dirty(); // the pane highlights where we are
 }
@@ -109,8 +116,8 @@ mod tests {
     }
 
     #[test]
-    fn the_window_is_called_recent_files_and_not_a_search() {
-        for live in [true, false] { assert_eq!(search_title(ui::RECENT, 2, recent_label(), "", live), recent_label()); }
+    fn the_window_is_called_home_and_not_a_search() {
+        for live in [true, false] { assert_eq!(search_title(ui::RECENT, 2, "", "", live), ui::home::title()); }
         assert!(search_title("a", 2, "", "", false).contains('2'));
     }
 

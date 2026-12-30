@@ -30,10 +30,10 @@ pub const TOOLS: &[Tool] = &[
     tool("Run", RUN, g::PROMPT, ""),
     tool("Command Prompt", "cmd.exe", g::PROMPT, "cmd"),
     tool("Windows PowerShell", "powershell.exe", g::PROMPT, ""),
-    tool("Control Panel", "control.exe", g::SETTINGS, "control"),
-    tool("Services", "services.msc", g::TOOLS, ""),
+    tool("Control Panel", "control.exe", g::TOOLS, "control"),
+    tool("Services", "services.msc", g::SETTINGS, ""),
     tool("Task Scheduler", "taskschd.msc", g::CLOCK, "taskschd"),
-    tool("Registry Editor", "regedit.exe", g::TOOLS, "regedit"),
+    tool("Registry Editor", "regedit.exe", g::REGISTRY, "regedit"),
     tool("Programs and Features", "appwiz.cpl", g::APPS, "appwiz|uninstall a program"),
     tool("System Information", "msinfo32.exe", g::INFO, "msinfo32"),
     tool("System Configuration", "msconfig.exe", g::SETTINGS, "msconfig"),
@@ -51,7 +51,36 @@ pub const TOOLS: &[Tool] = &[
     tool("DirectX Diagnostic Tool", "dxdiag.exe", g::INFO, "dxdiag"),
     tool("Windows version", "winver.exe", g::INFO, "winver"),
 ];
-const RUN: &str = "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}";
+pub const RUN: &str = "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}";
+
+/// Nova's own icon for a part of Windows, by the name Windows knows it by or by its program.
+pub fn sign(id: &str) -> Option<char> {
+    const APPS: [(&str, char); 7] = [
+        ("microsoft.windows.explorer", g::EXPLORER),
+        ("microsoft.windows.controlpanel", g::TOOLS),
+        ("microsoft.windows.administrativetools", g::TOOLS),
+        ("microsoft.windows.shell.rundialog", g::PROMPT),
+        ("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", g::SETTINGS),
+        ("::{645ff040-5081-101b-9f08-00aa002f954e}", g::DELETE),
+        ("::{20d04fe0-3aea-1069-a2d8-08002b30309d}", g::SCREEN),
+    ];
+    if let Some((_, g)) = APPS.iter().find(|(n, _)| n.eq_ignore_ascii_case(id)) {
+        return Some(*g);
+    }
+    let (dir, file) = id.rsplit_once('\\')?;
+    let windows = std::env::var("SystemRoot").unwrap_or_default();
+    // The folder of Windows and System32, as shortcuts write them.
+    let own = ["{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", "{F38BF404-1D43-42F2-9305-67DE0B28FC23}"];
+    let inside = own.iter().any(|o| dir.eq_ignore_ascii_case(o)) || [windows.clone(), format!("{windows}\\System32")].iter().any(|w| dir.eq_ignore_ascii_case(w));
+    match file.to_ascii_lowercase().as_str() {
+        _ if !inside => None,
+        "taskmgr.exe" => Some(g::TASKS),
+        "explorer.exe" => Some(g::EXPLORER),
+        // Shortcuts to all kinds of things go through these, and then they have a picture of their own.
+        "cmd.exe" | "rundll32.exe" => None,
+        f => TOOLS.iter().find(|t| t.line.eq_ignore_ascii_case(f)).map(|t| t.glyph),
+    }
+}
 
 fn is_address(line: &str) -> bool {
     ["shell:", "ms-settings:"].iter().any(|s| line.len() > s.len() && line.get(..s.len()).is_some_and(|b| b.eq_ignore_ascii_case(s)))
@@ -88,9 +117,21 @@ fn command(line: &str) -> Option<(String, String)> {
     Some((path, args.to_string()))
 }
 pub fn run(line: &str, admin: bool) -> bool {
-    let Some((what, args)) = command(line) else { return false };
+    let line = &util::expand(line.trim());
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let Some((what, args)) = command(line) else {
+        // A path, an address, or a name Windows itself knows, as the Run window takes them.
+        if util::run_in(line.trim_matches('"'), "", admin, &home) {
+            return true;
+        }
+        let (what, args) = match line.strip_prefix('"').and_then(|l| l.split_once('"')) {
+            Some((what, args)) => (what, args.trim()),
+            None => split(line),
+        };
+        return !args.is_empty() && util::run_in(what, args, admin, &home);
+    };
     // Consoles start where the Run window starts them.
-    util::run_in(&what, &args, admin, &std::env::var("USERPROFILE").unwrap_or_default())
+    util::run_in(&what, &args, admin, &home)
 }
 
 fn found(title: &str, sub: &str, glyph: char, line: &str, score: i32) -> Hit {
@@ -145,6 +186,18 @@ mod tests {
     }
     fn first(st: &State, q: &str) -> String {
         crate::search::results(st, q)[0].title.clone()
+    }
+    #[test]
+    fn only_parts_of_windows_have_an_icon_of_nova() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        assert_eq!(sign("Microsoft.Windows.Explorer"), Some(g::EXPLORER));
+        assert_eq!(sign("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\services.msc"), Some(g::SETTINGS));
+        assert_eq!(sign(&format!("{windows}\\System32\\Taskmgr.exe")), Some(g::TASKS));
+        assert_eq!(sign(&format!("{windows}\\regedit.exe")), Some(g::REGISTRY));
+        for other in [r"C:\Tools\taskmgr.exe", r"C:\Games\regedit.exe", "Discord", "", r"C:\Program Files\Explorer++\explorer.exe"] {
+            assert_eq!(sign(other), None, "{other}");
+        }
+        assert!(TOOLS.iter().all(|t| smooth_core::icons::icon(t.glyph).is_some()));
     }
     #[test]
     fn tools_of_windows_are_found() {

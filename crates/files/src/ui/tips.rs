@@ -15,6 +15,8 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         UP => t!("Вверх", "Up", ar: "إلى الأعلى", ja: "上へ", pt: "Acima", zh: "向上一级", es: "Subir", de: "Nach oben", fr: "Monter", tr: "Yukarı", tw: "上一層", uk: "Угору", pl: "W górę"),
         RELOAD => t!("Обновить", "Refresh", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież"),
         NEW => new_label(),
+        SORT => button_label(SORT),
+        SHARE => t!("Поделиться", "Share"),
         SEARCH => t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋", uk: "Пошук", pl: "Szukaj"),
         VIEW => viewmode::title(),
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表", uk: "Меню теки", ar: "قائمة المجلد", pl: "Menu folderu"),
@@ -45,7 +47,7 @@ pub(crate) fn tip_of(k: i32) -> String {
 /// The box of toolbar element `k` in the chrome's client coordinates.
 pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
-        BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
+        BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new), SORT => Some(l.sort), SHARE => Some(l.share),
         SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more),
         TABS_PREV => (l.tabs_prev.right > l.tabs_prev.left).then_some(l.tabs_prev),
         TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
@@ -70,7 +72,7 @@ unsafe fn tip_window(hwnd: HWND) -> HWND {
     let mut tw = TIPWND.get() as HWND;
     if tw.is_null() {
         let inst = GetModuleHandleW(ptr::null());
-        let class = w("RxTip");
+        let class = w("NovaTip");
         let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
         tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());

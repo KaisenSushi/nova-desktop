@@ -288,22 +288,6 @@ pub fn preview(path: &str, px: i32) -> Option<Pixels> {
         p
     }
 }
-/// Open a picture where it can be drawn on: in Paint, or in whatever edits pictures here.
-pub fn draw_on(path: &str) -> bool {
-    if !crate::util::run("mspaint.exe", &format!("\"{path}\""), false) {
-        return crate::util::edit(path);
-    }
-    // Paint takes a moment, and by then Windows may keep its window behind the others.
-    let name = path.rsplit('\\').next().unwrap_or(path);
-    for _ in 0..150 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        if let Some(h) = crate::wins::titled(name) {
-            crate::wins::activate(h);
-            break;
-        }
-    }
-    true
-}
 /// What a program that sends notifications calls itself; empty if nobody knows.
 pub fn sender_name(id: &str) -> String {
     let key = format!(r"Software\Classes\AppUserModelId\{id}");
@@ -343,6 +327,29 @@ pub fn launch(id: &str, admin: bool) -> bool {
         return crate::util::run(&format!("shell:AppsFolder\\{id}"), "", true);
     }
     crate::util::run(&if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") }, "", admin)
+}
+
+/// How often each app was opened, and when last (Unix seconds), as Windows counts it for its own Start.
+pub fn launched() -> Vec<(String, u32, i64)> {
+    const AT: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\Count";
+    crate::util::reg_values(HKEY_CURRENT_USER, AT).into_iter().filter_map(|(name, data)| counted(&name, &data)).collect()
+}
+/// The names are written with every letter moved by 13, and after the count and other things comes the time.
+fn counted(name: &str, data: &[u8]) -> Option<(String, u32, i64)> {
+    let turn = |c: char, a: u8| ((c as u8 - a + 13) % 26 + a) as char;
+    let id: String = name.chars().map(|c| match c { 'a'..='z' => turn(c, b'a'), 'A'..='Z' => turn(c, b'A'), c => c }).collect();
+    let n = u32::from_le_bytes(data.get(4..8)?.try_into().ok()?);
+    let time = i64::from_le_bytes(data.get(60..68)?.try_into().ok()?);
+    (n > 0 && time > 0 && !id.starts_with("UEME_")).then(|| (id, n, time / 10_000_000 - 11_644_473_600))
+}
+#[cfg(test)]
+#[test]
+fn what_windows_has_counted_is_understood() {
+    let mut data = [0u8; 72];
+    data[4] = 7;
+    data[60..68].copy_from_slice(&((1_700_000_000i64 + 11_644_473_600) * 10_000_000).to_le_bytes());
+    assert_eq!(counted("Zvpebfbsg.Jvaqbjf.Rkcybere", &data), Some(("Microsoft.Windows.Explorer".into(), 7, 1_700_000_000)));
+    assert!(counted("HRZR_PGYFRFFVBA", &data).is_none() && counted("n", &data[..20]).is_none() && counted("n", &[0; 72]).is_none());
 }
 
 /// What is pinned to the Windows taskbar, in its order.
@@ -490,7 +497,11 @@ impl Drop for Source {
     }
 }
 
-fn known_dir(id: &GUID) -> Option<PathBuf> {
+/// Where screenshots are kept. It is only there after the first one of Windows itself.
+pub fn screenshots() -> Option<PathBuf> {
+    unsafe { SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_DONT_VERIFY, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
+}
+pub(crate) fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }
 fn steam_dirs() -> Vec<PathBuf> {

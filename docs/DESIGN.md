@@ -1,4 +1,4 @@
-# How Smooth Desktop works
+# How Nova Desktop works
 
 This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
 
@@ -32,8 +32,15 @@ Each monitor has a pair of windows covering all of it:
 - the **showing** window has no redirection bitmap, holds the tree of visuals and lets every click through;
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
-One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+One pair per screen, however many things there are on it. Panels open above the bar, and the bar itself never changes for them.
+
+The bar has three blocks (`Bar::left`, `middle`, `right` in the settings), and what is in them are *islands*: the apps, the clock, a number.
+What touches in a block shares one piece of glass, a *plate* (`shell/overlay.rs`); the islands lie on it and are *bare*, without glass
+of their own. Only the greeting has its own, because it may come out alone. With a maximised window, or one that Windows has put beside
+another, the plate of the apps grows into one strip along the edge, exactly as high as the blocks, and the others are *veiled*.
+
+Without the greeting on the bar, the volume and what else cannot wait comes up as a pop-up above the block with the clock: the same surface
+as the greeting, in another place (`layout::popup`).
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
@@ -151,7 +158,7 @@ goes, and a screenshot that nobody took flies back into the pill.
 2. The guard process waits for the main one to end, for whatever reason, and puts it back. It is started by an intermediate process that ends at once,
    so it does not belong to the process tree of the main one and “End process tree” does not reach it.
    If Explorer is down at that moment, the guard keeps trying for ten minutes.
-3. If both die, the next start (or `smooth-desktop --restore`) finds the file.
+3. If both die, the next start (or `nova-desktop --restore`) finds the file.
 4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
@@ -167,8 +174,7 @@ What a screen shows of the bar is one of four things (`Side` in `shell/overlay.r
 of the screen, or nothing. A pure function decides, from whether the bar is unwanted there (a full-screen window, the setting, a window that
 reaches it), whether the pointer called it back, whether something of it is open, and whether the pill has something to say.
 
-- The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
-  if the rest of the bar follows.
+- The greeting, coming out alone, takes the middle of the screen, and slides to its place if the rest of the bar follows. Without one, the pop-up comes instead.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.
@@ -176,10 +182,14 @@ reaches it), whether the pointer called it back, whether something of it is open
   unseen while the mouse turns the view.
 - The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,
   and the edge is easy to hit.
-- To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
+- To notice windows that come close, Nova listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
 
 ## Moving windows
+
+The windows of an app stand side by side (`widgets.rs`, `arrange`), in the order they came. Pointing at one shows it in full size: the same kind of
+live picture, on a second window below ours that exists only for as long (`Overlay::look_at`). The picture Windows gives of a window begins
+at the invisible edge around it, though its size is said to be that of what is seen (`thumbs.rs`, `hidden_edge`).
 
 A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every
 screen it touches, so between two screens each shows its part. The outline is where the window will go; no outline means that
@@ -193,8 +203,8 @@ The live picture is moved, not registered again, or it would blink with every st
 
 ## Notification-area icons
 
-Programs send their icons to the window of class `Shell_TrayWnd`. Smooth has one of the same name in front of Explorer's, reads each request, and
-passes it on unchanged, so Explorer stays up to date and takes over without a gap when Smooth ends. The layout of those requests is
+Programs send their icons to the window of class `Shell_TrayWnd`. Nova has one of the same name in front of Explorer's, reads each request, and
+passes it on unchanged, so Explorer stays up to date and takes over without a gap when Nova ends. The layout of those requests is
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
@@ -218,35 +228,34 @@ Windows has a list of apps and a list of uninstallers, and nothing that ties one
 version, the program the entry shows as its icon, and the folder. A folder that holds several entries proves nothing, and two entries that fit equally
 well are none. Then, and for everything without an entry, the menu leads to *Installed apps* in the settings of Windows.
 
-Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Smooth does, and
+Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Nova does, and
 names what the entry says: “Git”, not the “Git Bash” that was clicked. As uninstallers copy themselves elsewhere and end at once, the end of the
 process means nothing. An app counts as gone when its entry is, and only then do its pins go.
 
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth Desktop looks a minute after it starts and every six hours, unless *Auto-update* is off.
+`shell/update.rs` does it, `core/release.rs` reads what GitHub says. It looks only when somebody presses *Check for updates*.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth-desktop.exe` in this repository with a
+A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `nova-desktop.exe` in this repository with a
 SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
 against somebody who can publish releases here; that would take a signature.
 
 A running program cannot be overwritten, but it can be renamed. So:
 
-1. The download goes next to the program as `smooth-desktop.new.exe`, and has to answer `--version` with `Smooth Desktop x.y.z`, the version it was announced as.
+1. The download goes next to the program as `nova-desktop.new.exe`, and has to answer `--version` with `Nova Desktop x.y.z`, the version it was announced as.
    A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. It waits there until nobody has touched the computer for two minutes, and nothing covers a screen, no panel is open and no timer runs. The bar is gone for a moment
-   while the versions change places, and nobody should have to see that.
-3. The program is renamed to `smooth-desktop.old.exe`, the new one to `smooth-desktop.exe`. Open windows of the explorer go on in the old version; if one of them still
+2. It waits there until *Install now* is pressed. The bar is gone for a moment while the versions change places.
+3. The program is renamed to `nova-desktop.old.exe`, the new one to `nova-desktop.exe`. Open windows of the explorer go on in the old version; if one of them still
    keeps the file from the time before, that one steps aside as `old2`, `old3`…
-4. `smooth-desktop.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
-   windows by then, the names are changed back and the old version starts. The version that failed is remembered and not tried again.
+4. `nova-desktop.old.exe --handover` waits for the running copy to end, starts the new one and watches it for up to 60 seconds. If it ends badly or has no
+   windows by then, the names are changed back and the old version starts. The version that failed is remembered: the settings say so, and its file is cleaned up.
 5. The new copy deletes the old files once that is over.
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
 ## Files
 
-In `%LOCALAPPDATA%\Smooth Desktop` (or the folder in `SMOOTH_HOME`):
+In `%LOCALAPPDATA%\Nova Desktop` (or the folder in `NOVA_HOME`):
 
 | | |
 |---|---|
@@ -261,17 +270,17 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Trying things
 
-- `smooth-desktop --try` starts beside the taskbar and takes no keys.
-- `smooth-desktop --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `nova-desktop --try` starts beside the taskbar and takes no keys.
+- `nova-desktop --render <view> out.png [light] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `find`, `find-results`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `settings-about`, `pill-timer`…
-- `smooth-desktop --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
+- `nova-desktop --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. The pictures of the README are put together from these.
-- `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
-- `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
+- `NOVA_HOME` is the data folder. Two copies with different folders can run at once.
+- `NOVA_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `NOVA_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 
 ## Left out on purpose
 
 - An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
-- Updates in the middle of something: they wait until nobody is there.
+- Updates by themselves: they come only when somebody asks for them.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

@@ -23,7 +23,7 @@ pub(crate) const STATUS: i32 = 1006;
 pub(crate) const NATIVE: i32 = 1007;
 pub(crate) const BACK: i32 = 1008;
 pub(crate) const PLACE: i32 = 1010;
-pub(crate) const CLASS: &str = "WinRust.OpenPicker";
+pub(crate) const CLASS: &str = "Nova.OpenPicker";
 
 pub(crate) fn w(text: &str) -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() }
 
@@ -194,7 +194,7 @@ pub fn choose(owner: HWND, spec: &str, fallback: impl FnOnce() -> Option<PathBuf
         Choice::Cancel=>return None,
         Choice::File(path)=>path,
         Choice::Windows=>{
-            let prop=windows_sys::core::w!("WinRust.DirectPicker");
+            let prop=windows_sys::core::w!("Nova.DirectPicker");
             let marked=!owner.is_null() && unsafe { SetPropW(owner,prop,owner) }!=0;
             let file=fallback();
             if marked { unsafe { RemovePropW(owner,prop); } }
@@ -236,7 +236,7 @@ pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> C
         let dpi=owner_dpi(owner);
         let width=(860*dpi/96).min(r.right-r.left);
         let height=(570*dpi/96).min(r.bottom-r.top);
-        let title=format!("{}  ·  WinRust Explorer",t!("Открыть","Open", ar: "فتح",ja:"開く",pt:"Abrir",zh:"打开", es: "Abrir",tw:"開啟", uk: "Відкрити", de: "Öffnen", pl: "Otwórz"));
+        let title=format!("{}  ·  Nova Explorer",t!("Открыть","Open", ar: "فتح",ja:"開く",pt:"Abrir",zh:"打开", es: "Abrir",tw:"開啟", uk: "Відкрити", de: "Öffnen", pl: "Otwórz"));
         // Cross-process ownership attaches the input queues. Keep the host free
         // to process its hide request and its own validation messages.
         let (parent,host)=if external { (null_mut(),owner) } else { (owner,null_mut()) };
@@ -247,6 +247,7 @@ pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> C
         let view=View { dpi,font:font(ui_face()),glyphs:font(icon_face()),surface:CreateSolidBrush(pal().bg),rows:RefCell::default(),visible:RefCell::default() };
         let dark=(!style().light()) as i32;
         DwmSetWindowAttribute(h,20,&dark as *const _ as _,4);
+        for (what,color) in [(34,pal().line),(35,pal().bg),(36,pal().text)] { DwmSetWindowAttribute(h,what,&color as *const _ as _,4); } // border, caption and its text
         SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
         let disable=!external && !owner.is_null() && IsWindowEnabled(owner)!=0;
         if disable { EnableWindow(owner,0); }

@@ -172,18 +172,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
-        let (col, asc) = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
-        // columns of sort_rows: 0 name, 1 modified, 2 type, 3 size
-        let cols = [
-            (0usize, "\u{E8D2}", t!("По имени", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", uk: "За назвою", de: "Name", pl: "Nazwa")),
-            (1, "\u{E787}", t!("По дате изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "За датою зміни", pl: "Data modyfikacji")),
-            (2, "\u{E7C3}", t!("По типу", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", uk: "За типом", pl: "Typ")),
-            (3, "\u{E9D9}", t!("По размеру", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", uk: "За розміром", pl: "Rozmiar")),
-        ];
-        for (c, glyph, lbl) in cols { menu::item(sort, 20 + c, glyph, lbl, col == c); }
-        menu::sep(sort);
-        menu::item(sort, 30, "\u{E74A}", t!("По возрастанию", "Ascending", ar: "تصاعدي", ja: "昇順", pt: "Crescente", zh: "升序", es: "Ascendente", de: "Aufsteigend", fr: "Croissant", tr: "Artan", tw: "遞增", uk: "За зростанням", pl: "Rosnąco"), asc);
-        menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ar: "تنازلي", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減", uk: "За спаданням", pl: "Malejąco"), !asc);
+        sort_items(sort);
         menu::sep(sort);
         menu::item(sort, 14, "\u{E8B7}", t!("Папки сверху", "Folders first", ar: "المجلدات أولًا", ja: "フォルダーを先頭に表示", pt: "Pastas primeiro", zh: "文件夹优先", es: "Carpetas primero", de: "Ordner zuerst", fr: "Dossiers en premier", tr: "Önce klasörler", tw: "資料夾優先", uk: "Теки зверху", pl: "Najpierw foldery"), !mixed_marker().exists());
         if !ui::searching() && !this_pc(&cur_dir()) {
@@ -251,12 +240,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(view, 68, "\u{E7F4}", t!("Показать системные значки", "Show system icons", ja: "システム アイコンを表示", pt: "Mostrar ícones do sistema", zh: "显示系统图标", es: "Mostrar iconos del sistema", de: "Systemsymbole anzeigen", fr: "Afficher les icônes système", tr: "Sistem simgelerini göster", tw: "顯示系統圖示", ko: "시스템 아이콘 표시", uk: "Показати системні значки", pl: "Pokaż ikony systemowe"), system_icons_shown());
         menu::item(view, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
         menu::item(view, viewmode::ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
-        menu::item(view, 44, "\u{E790}", t!("Стиль WinRust для меню значков", "Use WinRust theme for icon menus", ar: "استخدام سمة WinRust لقوائم الرموز",
-            ja: "アイコンのメニューに WinRust テーマを使う", pt: "Usar o tema WinRust nos menus dos ícones",
-            zh: "图标右键菜单使用 WinRust 主题", es: "Usar el tema de WinRust para los menús de iconos",
-            de: "WinRust-Design für Symbolmenüs verwenden", fr: "Utiliser le thème WinRust pour les menus d’icônes",
-            tr: "Simge menüleri için WinRust temasını kullan", tw: "圖示選單使用 WinRust 佈景主題",
-            ko: "아이콘 메뉴에 WinRust 테마 사용", uk: "Стиль WinRust для меню значків", pl: "Używaj motywu WinRust w menu ikon"), desktop_menu_theme().exists());
+        menu::item(view, 44, "\u{E790}", t!("Стиль Nova для меню значков", "Use Nova theme for icon menus", ar: "استخدام سمة Nova لقوائم الرموز",
+            ja: "アイコンのメニューに Nova テーマを使う", pt: "Usar o tema Nova nos menus dos ícones",
+            zh: "图标右键菜单使用 Nova 主题", es: "Usar el tema de Nova para los menús de iconos",
+            de: "Nova-Design für Symbolmenüs verwenden", fr: "Utiliser le thème Nova pour les menus d’icônes",
+            tr: "Simge menüleri için Nova temasını kullan", tw: "圖示選單使用 Nova 佈景主題",
+            ko: "아이콘 메뉴에 Nova 테마 사용", uk: "Стиль Nova для меню значків", pl: "Używaj motywu Nova w menu ikon"), desktop_menu_theme().exists());
         let program = folder_program();
         menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
         menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
@@ -349,6 +338,51 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     }
     if id != 0 { reload_kept(h); }
     if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None); }
+}
+
+/// What the list can be sorted by, for the menu of a folder and for the button.
+unsafe fn sort_items(sort: HMENU) {
+    let (col, asc) = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
+    // columns of sort_rows: 0 name, 1 modified, 2 type, 3 size
+    let cols = [
+        (0usize, "\u{E8D2}", t!("По имени", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", uk: "За назвою", de: "Name", pl: "Nazwa")),
+        (1, "\u{E787}", t!("По дате изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "За датою зміни", pl: "Data modyfikacji")),
+        (2, "\u{E7C3}", t!("По типу", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", uk: "За типом", pl: "Typ")),
+        (3, "\u{E9D9}", t!("По размеру", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", uk: "За розміром", pl: "Rozmiar")),
+    ];
+    for (c, glyph, lbl) in cols { menu::item(sort, 20 + c, glyph, lbl, col == c); }
+    menu::sep(sort);
+    menu::item(sort, 30, "\u{E74A}", t!("По возрастанию", "Ascending", ar: "تصاعدي", ja: "昇順", pt: "Crescente", zh: "升序", es: "Ascendente", de: "Aufsteigend", fr: "Croissant", tr: "Artan", tw: "遞增", uk: "За зростанням", pl: "Rosnąco"), asc);
+    menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ar: "تنازلي", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減", uk: "За спаданням", pl: "Malejąco"), !asc);
+}
+/// The Sort button.
+pub(crate) fn sort_drop_down(h: HWND) {
+    let id = unsafe {
+        let m = CreatePopupMenu();
+        sort_items(m);
+        ui::under_button(ui::SORT, || menu::track(h, m))
+    };
+    let (col, asc) = match id {
+        20..=23 => (id as usize - 20, SORT_ASC.load(Relaxed)),
+        30 | 31 => (SORT_COL.load(Relaxed), id == 30),
+        _ => return,
+    };
+    sort_column(h, ST.with_borrow(|st| st.list), col, asc);
+}
+/// The Share button: to where the chosen files can go.
+pub(crate) fn share_drop_down(h: HWND) {
+    let paths = selected().2;
+    if paths.is_empty() { return; }
+    let entries = crate::share::build_entries(&paths);
+    let id = unsafe {
+        let m = CreatePopupMenu();
+        for e in &entries {
+            if e.sep_before { menu::sep(m); }
+            menu::item(m, e.id as usize, e.glyph, &e.label, false);
+        }
+        ui::under_button(ui::SHARE, || menu::track(h, m))
+    };
+    if crate::share::is_share_id(id as u32) { crate::share::execute(h, id as u32, &entries, &paths); }
 }
 
 #[cfg(test)]

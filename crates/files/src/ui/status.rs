@@ -15,11 +15,15 @@ pub(crate) unsafe fn margin_dirty(list: HWND) {
 /// Item and selection counts, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
-    let dc = BeginPaint(h, &mut ps);
+    let wdc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
+    thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if dc.is_null() { EndPaint(h, &ps); return; }
+    fill_rect_solid(dc, &cr, pal().bg);
     // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
-    let (top, bottom) = (bar_height(h) + chrome_height(cr.right), cr.bottom - sc(STATUS_H));
+    let (top, bottom) = (bar_height(h) + chrome_height(), cr.bottom - sc(STATUS_H));
     let nav = NAVWND.get() as HWND;
     let mut nw = if cr.right > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get())) } else { 0 };
     if !nav.is_null() {
@@ -54,7 +58,7 @@ pub unsafe fn paint_status(h: HWND) {
     FillRect(dc, &strip, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, strip, sc(100) as f32 / 100.0);
-    fill(dc, rc(0, strip.top, cr.right, strip.top + 1), pal().line, 0); // hairline above the status line
+    list_bar::paint(dc, h);
     let snap = ST.with(|c| {
         c.try_borrow().ok().map(|s| {
             // selected count and the total size of the selected files
@@ -71,8 +75,10 @@ pub unsafe fn paint_status(h: HWND) {
         })
     });
     if let Some((n, sel, bytes)) = snap {
+        if CHOSEN.replace(sel > 0) != (sel > 0) { InvalidateRect(ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.tab)), ptr::null(), 0); }
         let selected = |s: usize| tf!("выбрано: {}", "{} selected", ar: "تم تحديد {}", ja: "{} 個選択", pt: "{} selecionado(s)", zh: "已选择 {} 项", es: "{} seleccionados", de: "{} ausgewählt", fr: "{} élément(s) sélectionné(s)", tr: "{} seçili", tw: "已選取 {} 個項目", uk: "вибрано: {}", pl: "zaznaczono: {}", s);
         let left = match (sel, bytes) {
+            (0, _) if home::bare() => String::new(),
             (0, _) => items_text(n),
             (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
             (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
@@ -85,6 +91,7 @@ pub unsafe fn paint_status(h: HWND) {
         SelectObject(dc, of);
         DeleteObject(f);
     }
+    FRAME.with(|f| f.show(wdc, &ps.rcPaint));
     EndPaint(h, &ps);
 }
 

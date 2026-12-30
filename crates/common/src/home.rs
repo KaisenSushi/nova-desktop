@@ -17,11 +17,13 @@ pub fn dir() -> Option<&'static PathBuf> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Look {
     pub light: bool,
-    /// 0x00BBGGRR
-    pub accent: u32,
+    /// In the order of `style::COLOR_NAMES`, as 0x00BBGGRR; u32::MAX = made from the others.
+    pub colors: [u32; 7],
     pub lang: crate::Lang,
     /// Is there glass at all, and how dark is it?
     pub glass: bool,
+    /// Clearer, with a brighter edge.
+    pub liquid: bool,
     pub tint: f32,
 }
 static ASK: OnceLock<fn() -> Look> = OnceLock::new();

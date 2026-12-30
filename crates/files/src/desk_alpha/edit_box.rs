@@ -89,7 +89,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
     // Selection tint behind the glyphs, one rectangle per wrapped line segment.
     if hi > lo {
         let mut sel_br: *mut GpSolidFill = ptr::null_mut();
-        if GdipCreateSolidFill(crate::desk_icons::argb(130, accent), &mut sel_br) == 0 && !sel_br.is_null() {
+        if GdipCreateSolidFill(crate::desk_icons::argb(90, accent), &mut sel_br) == 0 && !sel_br.is_null() {
             for (i, line) in layout.lines.iter().enumerate() {
                 if hi <= line.start || lo >= line.end { continue; }
                 let x_line = r.left + pad_x + (max_w - layout.widths[i]) / 2;

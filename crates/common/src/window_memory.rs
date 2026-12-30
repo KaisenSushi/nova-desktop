@@ -13,7 +13,7 @@ struct Saved { max: bool, x: i32, y: i32, w: i32, h: i32, dpi: i32 }
 
 /// A value for each program: `max|normal x y width height dpi`. Not a file: some of them run elevated, and in a folder the user
 /// can write to, a link could lead such a write anywhere.
-const KEY: &str = r"HKCU\Software\WinRust\Windows";
+const KEY: &str = r"HKCU\Software\Nova Desktop\Windows";
 
 fn parse(s: &str) -> Option<Saved> {
     let mut it = s.split_whitespace();

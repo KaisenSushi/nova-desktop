@@ -26,12 +26,11 @@ pub(crate) struct ThumbResult { pub era: u32, pub px: i32, pub path: PathBuf, pu
 
 struct Job { era: u32, px: i32, path: PathBuf, main: isize }
 
-/// Files and folders share the background Shell cache. Keep shortcut overlays; the namespace rows and home folder
-/// stay system icons rather than folder previews.
+/// Keep shortcut overlays; folders and the namespace rows have icons rather than previews.
 pub(crate) fn thumb_path(dir: &Path, raw_name: &str, is_dir: bool, hdr: bool) -> Option<PathBuf> {
-    if crate::icons_only::on() || hdr || crate::is_special_row(raw_name) { return None; }
+    if crate::icons_only::on() || hdr || is_dir || crate::is_special_row(raw_name) { return None; }
     let ext = Path::new(raw_name).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    if !is_dir && matches!(ext.as_str(), "lnk" | "url") { return None; }
+    if matches!(ext.as_str(), "lnk" | "url") { return None; }
     Some(dir.join(raw_name)) // a public-desktop row is already an absolute path: join replaces the desktop dir
 }
 
@@ -185,8 +184,7 @@ mod tests {
         assert_eq!(thumb_path(dir, "photo.JPG", false, false), Some(dir.join("photo.JPG")));
         let public = r"C:\Users\Public\Desktop\pic.png";
         assert_eq!(thumb_path(dir, public, false, false), Some(PathBuf::from(public)));
-        assert_eq!(thumb_path(dir, "folder", true, false), Some(dir.join("folder")));
-        assert_eq!(thumb_path(dir, "notes.url", true, false), Some(dir.join("notes.url")));
+        assert_eq!(thumb_path(dir, "folder", true, false), None, "Nova has an icon for folders");
         assert_eq!(thumb_path(dir, "heading", false, true), None);
         assert_eq!(thumb_path(dir, crate::BIN, false, false), None);
         assert_eq!(thumb_path(dir, "shortcut.lnk", false, false), None);

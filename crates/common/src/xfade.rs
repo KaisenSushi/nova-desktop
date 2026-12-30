@@ -11,8 +11,8 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TIME: f32 = 260.0;
-const SINCE: *const u16 = windows_sys::core::w!("SmoothFadeSince");
-const ON_IT: *const u16 = windows_sys::core::w!("SmoothFade");
+const SINCE: *const u16 = windows_sys::core::w!("NovaFadeSince");
+const ON_IT: *const u16 = windows_sys::core::w!("NovaFade");
 
 /// How much of the old picture is left.
 fn left(ms: u64) -> f32 {

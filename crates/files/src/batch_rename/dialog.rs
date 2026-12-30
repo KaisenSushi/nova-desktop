@@ -123,7 +123,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     SelectObject(dc, d.fonts[1] as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
     ui::text(dc, t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj"), l.cancel, p.text, DT_CENTER);
-    let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), on_accent()) };
+    let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.bg, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), on_accent()) };
     ui::fill(dc, l.rename, bg, ui::sc(16));
     ui::text(dc, rename_label(), l.rename, fg, DT_CENTER);
     SelectObject(dc, old);
@@ -249,7 +249,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     let name = name_of(&first.path);
     let stem = split(&name, first.dir).0.to_string();
     let title = tf!("Переименовать: {}", "Rename {} items", ar: "إعادة تسمية {} من العناصر", ja: "{} 個の項目の名前を変更", pt: "Renomear {} itens", zh: "重命名 {} 个项目", es: "Cambiar el nombre de {} elementos", de: "{} Elemente umbenennen", fr: "Renommer {} éléments", tr: "{} öğeyi yeniden adlandır", tw: "重新命名 {} 個項目", ko: "{}개 항목 이름 바꾸기", uk: "Перейменувати: {}", pl: "Zmień nazwy ({})", items.len());
-    let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxBatchRename"));
+    let (inst, class) = (GetModuleHandleW(ptr::null()), w("NovaBatchRename"));
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
     let (style, ex) = (WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME);

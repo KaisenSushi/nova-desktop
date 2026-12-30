@@ -9,9 +9,24 @@ use super::rows::{folder_names_for, rows_changed_from, rows_differ};
 
 /// Reads `dir` here and now and shows it.
 pub(crate) fn load(h: HWND, dir: PathBuf) {
+    if ui::home::is(&dir) { return home(h); }
     // The window behind the desktop stays there, or nothing new could be made on it: another folder gets a window.
     if ondesk::on() && !ST.with_borrow(|st| st.dir.as_os_str().is_empty()) && folder_path::normalize(dir.clone()) != ondesk::dir() { return ondesk::open_folder(&dir); }
     load_with(h, folder_path::normalize(dir), None); }
+
+/// Home: the list of the recent files, with This PC behind it as the folder. The tab and the way back remember it as Home.
+fn home(h: HWND) {
+    if desk() || ondesk::on() { return; }
+    let trail = NAV.swap(true, Relaxed); // This PC is no step of its own
+    load_with(h, THIS_PC.into(), None);
+    NAV.store(trail, Relaxed);
+    ST.with_borrow_mut(|st| {
+        if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(ui::RECENT.into()); }
+        if !trail { st.hist.visit(ui::RECENT.into()); }
+    });
+    apply_folder_view(96, false); // names and dates, whatever This PC has
+    show_recent(h);
+}
 
 /// `load` with the rows a worker read, in the order `sort`.
 pub(super) fn load_read(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row>) {
@@ -78,6 +93,7 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
 
 /// An empty list in place of `dir`, whose rows are still being read; the disk is not asked for anything.
 pub(super) fn show_loading(h: HWND, dir: PathBuf) {
+    if ui::home::is(&dir) { return home(h); }
     let sort = folders::for_dir(&dir).0;
     show(h, dir, None, vec![], sort, true);
 }

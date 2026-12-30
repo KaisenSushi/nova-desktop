@@ -17,7 +17,7 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
+use smooth_platform::{clipboard, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -376,9 +376,7 @@ impl App {
         self.expect();
         self.close(false);
         self.drop_shot();
-        util::thread("edit", move || {
-            apps::draw_on(&path);
-        });
+        crate::draw::start(self, path);
     }
 
     // Dragging it into another program.

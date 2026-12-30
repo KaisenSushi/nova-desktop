@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, Shows};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -40,10 +40,11 @@ pub enum What {
     Windows(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
+    /// The screen with all ways to leave.
+    Power,
     Menu(Menu),
     Tip(String),
     Settings(Page),
-    Welcome(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,12 +83,10 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
-    Feeds,
-    Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 10] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 8] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +112,12 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// Words of one's own for the greeting.
+    Greeting,
+    /// A pattern of what the search leaves out.
+    Hide,
+    /// One of the main colours of the theme in use.
+    Colour(smooth_core::config::Paint),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,8 +128,9 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
-    WorkAreaGap,
     EdgeGap,
+    Corners,
+    PanelCorners,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +140,8 @@ pub enum Session {
     SignOut,
     Restart,
     ShutDown,
+    /// Into the settings of the board.
+    Firmware,
 }
 
 /// A change to the settings.
@@ -149,6 +157,13 @@ pub enum Act {
     App(String),
     Windows(String),
     Launch(String),
+    RunBox,
+    /// Further windows of the app that is pointed at.
+    MorePreviews(isize),
+    /// Another folder for the search.
+    ChoosePlace,
+    /// Forget what the search has learned.
+    Forget,
     Admin(String),
     NewWindow(String),
     Pin(String),
@@ -225,9 +240,8 @@ pub enum Act {
     Url(String),
     /// A line as for the Run window, and whether as administrator.
     Run(String, bool),
-    /// Our file manager and task manager, or those of Windows.
+    /// Our file manager, or that of Windows.
     Files,
-    Tasks,
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -237,8 +251,6 @@ pub enum Act {
     Permanent(bool),
     PermanentLater,
     /// Archives open in the built-in file manager, or in the program Windows has for them.
-    HoldPreview(bool),
-    OwnZip(bool),
     /// Ends what runs in the background for nothing.
     Clean,
     ColorPicker,
@@ -265,6 +277,16 @@ pub struct Hit {
     /// Further things to do: glyph, name, action.
     pub more: Vec<(char, &'static str, Act)>,
     pub score: i32,
+}
+impl Hit {
+    /// What to draw for it: folders and drives have Nova's own icon.
+    pub fn face(&self) -> &IconRef {
+        match &self.icon {
+            _ if self.kind != smooth_core::i18n::tr("Folder") => &self.icon,
+            IconRef::File(p) if p.trim_end_matches('\\').ends_with(':') => &IconRef::Glyph(crate::ui::g::DISK),
+            _ => &IconRef::Glyph(crate::ui::g::FOLDER),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -304,6 +326,15 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// How long a login code is offered.
+pub const CODE: Duration = Duration::from_secs(45);
+impl Code {
+    /// Until when it is worth coming up for. It is offered for longer than anyone wants it in the way.
+    pub fn news(&self, seconds: u32) -> Instant {
+        if self.copied { self.until } else { self.until - CODE + Duration::from_secs(seconds.into()).min(CODE) }
+    }
+}
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -327,6 +358,8 @@ pub enum Pill {
     /// When it starts, and its title.
     Next(i64, String),
     Idle,
+    /// Nothing at all: there is no greeting, or it only tells of something that is not there now.
+    Nothing,
 }
 
 pub struct State {
@@ -376,6 +409,7 @@ pub struct State {
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
+    pub gpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -412,6 +446,19 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    /// Everything in the settings of Windows. Empty until it has been read.
+    pub pages: Vec<smooth_core::pages::Page>,
+    pub learned: smooth_core::learned::Learned,
+    /// Files that were opened before and are not there now.
+    pub gone: std::collections::HashSet<String>,
+    /// The quick search is the Run window now.
+    pub run_box: bool,
+    /// Which part of the windows of an app is shown, when they are too many for the screen.
+    pub preview_page: usize,
+    /// The windows in the order they came up. The previews keep it, whatever is in front.
+    pub came: Vec<isize>,
+    /// Windows there is no live picture of.
+    pub blank: std::collections::HashSet<isize>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -425,13 +472,12 @@ pub struct State {
     pub main: isize,
     pub autostart: bool,
     pub permanent: Permanent,
-    pub own_zip: bool,
     /// Cleaning up (`None`), or the memory that gave.
     pub freed: Option<Option<u64>>,
     pub update: crate::update::Stage,
 }
 
-/// Smooth Desktop instead of Explorer, for good.
+/// Nova Desktop instead of Explorer, for good.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Permanent {
     /// Set up in Windows.
@@ -457,7 +503,7 @@ impl State {
     /// The settings as they count: without Explorer there is nobody else for its work.
     pub fn general(&self) -> smooth_core::config::General {
         let g = self.cfg.general.clone();
-        if self.permanent.active { smooth_core::config::General { replace_taskbar: true, own_files: true, own_tasks: true, own_desktop: false, ..g } } else { g }
+        if self.permanent.active { smooth_core::config::General { replace_taskbar: true, own_files: true, own_desktop: false, ..g } } else { g }
     }
     /// What to call the user: the name from the settings, else the one Windows knows.
     pub fn name(&self) -> &str {
@@ -467,7 +513,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: cfg.look.palette((look.dark, look.accent), accent),
             cfg,
             look,
             accent,
@@ -504,6 +550,7 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
+            gpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
@@ -534,6 +581,13 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            pages: vec![],
+            learned: Default::default(),
+            gone: Default::default(),
+            run_box: false,
+            preview_page: 0,
+            came: vec![],
+            blank: Default::default(),
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -544,7 +598,6 @@ impl State {
             main: 0,
             autostart: false,
             permanent: Permanent::default(),
-            own_zip: true,
             freed: None,
             update: Default::default(),
         }
@@ -582,6 +635,10 @@ impl State {
                 None
             }
         }
+    }
+    /// Nova's own icon for an app that is a part of Windows.
+    pub fn sign(&self, id: &str) -> Option<char> {
+        crate::tools::sign(id).or_else(|| self.app(id).and_then(|a| crate::tools::sign(&a.target)))
     }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
@@ -629,6 +686,12 @@ impl State {
             own
         }
     }
+    /// Those of an app in the order of their previews.
+    pub fn previews(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
+        let mut v = self.windows_on(id, monitor);
+        v.sort_by_key(|w| self.came.iter().position(|h| *h == w.hwnd).unwrap_or(usize::MAX));
+        v
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -642,7 +705,34 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.timer.is_some() {
+        } else {
+            self.greeting()
+        }
+    }
+    /// Has it something to say that cannot wait?
+    pub fn speaks(&self) -> bool {
+        match self.pill() {
+            Pill::Volume | Pill::Toast | Pill::Shot => true,
+            Pill::Code => self.code.as_ref().is_some_and(|c| c.news(self.cfg.alerts.seconds) > Instant::now()),
+            _ => false,
+        }
+    }
+    /// What it shows the rest of the time.
+    fn greeting(&self) -> Pill {
+        let next = || self.next_event().map(|(start, title)| Pill::Next(start, title.into()));
+        match self.cfg.bar.shows {
+            _ if !self.cfg.bar.has(Island::Pill) => Pill::Nothing,
+            Shows::Greeting => Pill::Idle,
+            Shows::Text if self.cfg.bar.text.trim().is_empty() => Pill::Nothing,
+            Shows::Text => Pill::Idle,
+            Shows::Music => self.track.as_ref().map_or(Pill::Nothing, |_| Pill::Media),
+            Shows::Timer => self.timer.as_ref().map_or(Pill::Nothing, |_| Pill::Timer),
+            Shows::Event => next().unwrap_or(Pill::Nothing),
+            Shows::Everything => self.anything(),
+        }
+    }
+    fn anything(&self) -> Pill {
+        if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
@@ -745,11 +835,31 @@ mod tests {
         assert!(st.agenda(d.add(2)).is_empty());
     }
     #[test]
+    fn the_greeting_says_what_was_chosen() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.track = Some(os::media::Track { app: "player".into(), title: "Song".into(), artist: String::new(), cover: None, playing: false, position: 0.0, duration: 0.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, sources: 1 });
+        assert_eq!(st.pill(), Pill::Nothing, "there is none by default");
+        st.cfg.bar.show(Island::Pill);
+        for (shows, pill) in [(Shows::Greeting, Pill::Idle), (Shows::Music, Pill::Media), (Shows::Everything, Pill::Media), (Shows::Timer, Pill::Nothing), (Shows::Event, Pill::Nothing), (Shows::Text, Pill::Nothing)] {
+            st.cfg.bar.shows = shows;
+            assert_eq!(st.pill(), pill, "{shows:?}");
+        }
+        st.cfg.bar.text = "Drink water".into();
+        assert_eq!(st.pill(), Pill::Idle);
+        // The volume goes before all that, with a greeting or without.
+        st.volume_until = Some(Instant::now() + Duration::from_secs(9));
+        assert!(st.pill() == Pill::Volume && st.speaks());
+        st.cfg.bar.remove(Island::Pill);
+        assert!(st.pill() == Pill::Volume && st.speaks());
+    }
+    #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
         let own = |title: &str, start| OwnEvent { title: title.into(), start };
         st.now = d.at(14 * 60 + 30);
+        st.cfg.bar.show(Island::Pill);
+        st.cfg.bar.shows = Shows::Everything;
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));
         st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false }];

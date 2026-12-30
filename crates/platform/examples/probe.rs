@@ -106,10 +106,8 @@ fn main() {
             "files" => {
                 for q in ["smooth", "zdj", "pdf"] {
                     let t = Instant::now();
-                    let r = files::search(q, 8);
+                    let r = files::search(q, 8, (true, true));
                     println!("{q}: {:?} in {:?}", r.map(|v| v.len()), t.elapsed());
-                    let t = Instant::now();
-                    println!("  elsewhere: {} in {:?}", files::elsewhere(q, 8).len(), t.elapsed());
                 }
             }
             "tidy" => util::give_back(),

@@ -74,7 +74,7 @@ fn pause_label(paused: bool) -> &'static str {
 pub(crate) unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, hot: bool) {
     let p = ui::pal();
     let bg = if primary {
-        if hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
+        if hot { winrust_common::style::mix(p.accent, p.bg, 0.15) } else { p.accent }
     } else if hot {
         winrust_common::style::mix(p.bg, p.text, 0.14)
     } else {

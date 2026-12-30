@@ -3,3 +3,6 @@
 /film/
 *.pdb
 *.log
+/refs/
+/release/
+/PLAN.md

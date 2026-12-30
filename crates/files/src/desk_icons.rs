@@ -89,6 +89,11 @@ unsafe fn shil_px(shil: i32) -> i32 {
 
 unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
     let px = px.max(1);
+    if let Some(mut own) = crate::signs::learn().get(&idx).and_then(|&c| crate::signs::pixels(c, px)) {
+        let mut gp = ptr::null_mut();
+        let made = GdipCreateBitmapFromScan0(px, px, px * 4, PX_PARGB, own.as_mut_ptr() as *mut u8, &mut gp) == 0;
+        return made.then_some((own, gp));
+    }
     let want = choose_shil(px);
     let mut hi = shil_icon(want, idx);
     if hi.is_null() {

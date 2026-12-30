@@ -1,5 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
-use crate::color::Color;
+use crate::color::{self, Color, Main, Palette};
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -33,14 +33,35 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(
+    /// What the bar does on a screen with a maximised window: its blocks become one solid strip, or one of glass, they
+    /// only turn solid, or nothing.
+    Maximised { Join, JoinGlass, Darken, Ignore }
+);
+choice!(
+    /// What the greeting says while there is nothing that cannot wait.
+    Shows { Greeting, Text, Everything, Music, Timer, Event }
+);
+choice!(Glass { Live, Liquid, Solid });
 choice!(Theme { Dark, Light, Auto });
-choice!(MotionStyle { Springy, Calm });
+choice!(
+    /// `None`: everything is simply there.
+    MotionStyle { Calm, Springy, None }
+);
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+
+impl Maximised {
+    pub fn joins(self) -> bool {
+        matches!(self, Maximised::Join | Maximised::JoinGlass)
+    }
+    pub fn solid(self) -> bool {
+        matches!(self, Maximised::Join | Maximised::Darken)
+    }
+}
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -88,6 +109,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    Gpu,
 }
 
 impl Island {
@@ -104,10 +126,11 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Gpu,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Apps | Island::Status)
     }
 }
 
@@ -141,19 +164,18 @@ pub struct General {
     /// Folders and Win+E open the file manager in here.
     #[serde(alias = "own_apps")]
     pub own_files: bool,
-    /// Ctrl+Shift+Esc and Ctrl+Alt+Del open the task manager in here.
-    pub smooth_snip: Option<bool>,
-    pub own_tasks: bool,
+    pub smooth_snip: bool,
     /// A right click on the desktop opens the menu in here, and Ctrl+V there copies with us.
     pub own_desktop: bool,
     /// Alt+Space opens the quick search.
     pub find_key: bool,
+    /// The Run window is ours.
+    pub own_run: bool,
     pub settings_key: u8,
     pub clock: Clock,
     pub week_starts_monday: bool,
-    /// New versions are fetched and put in place without a question.
-    pub updates: bool,
-    pub welcomed: bool,
+    /// Power opens a screen instead of a menu.
+    pub power_screen: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,7 +185,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// `#rrggbb`; empty follows the wallpaper.
+    /// `#rrggbb`, `wallpaper` or `windows`; empty is the colour of the text.
     pub accent: String,
     pub font: String,
     pub style: MotionStyle,
@@ -171,18 +193,109 @@ pub struct Look {
     pub genie: bool,
     pub marquee: bool,
     pub album_colour: bool,
+    /// What the user has changed in the two themes.
+    pub black: Colours,
+    pub white: Colours,
+}
+/// `#rrggbb`; empty is Nova's own.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Colours {
+    pub glass: String,
+    pub border: String,
+    pub text: String,
+    pub muted: String,
+}
+/// One of the main colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Paint {
+    Glass,
+    Border,
+    Text,
+    Muted,
+    Accent,
+}
+impl Paint {
+    pub const ALL: [Paint; 5] = [Paint::Glass, Paint::Border, Paint::Text, Paint::Muted, Paint::Accent];
+}
+impl Look {
+    /// Black that lets a little of what is behind it through.
+    pub const TINT: f32 = 0.86;
+    pub fn dark(&self, windows: bool) -> bool {
+        match self.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => windows,
+        }
+    }
+    /// The colours as chosen, the last one for highlights. `windows`: its theme is dark, and its accent. `wall`: the accent of the wallpaper.
+    fn main(&self, windows: (bool, Option<u32>), wall: Color) -> (Main, Color) {
+        let dark = self.dark(windows.0);
+        let (c, own) = (if dark { &self.black } else { &self.white }, Main::new(dark));
+        let of = |s: &str, own| Color::parse(s).unwrap_or(own);
+        let main = Main { glass: of(&c.glass, own.glass), border: of(&c.border, own.border), text: of(&c.text, own.text), muted: of(&c.muted, own.muted) };
+        let accent = match self.accent.as_str() {
+            "wallpaper" => wall,
+            "windows" => windows.1.map_or(main.text, |c| color::readable(color::rgb(c))),
+            c => of(c, main.text),
+        };
+        (main, accent)
+    }
+    pub fn palette(&self, windows: (bool, Option<u32>), wall: Color) -> Palette {
+        let (main, accent) = self.main(windows, wall);
+        if self.glass == Glass::Liquid { Palette::liquid(accent, self.tint, &main) } else { Palette::new(accent, self.tint, &main) }
+    }
+    pub fn paint(&self, p: Paint, windows: (bool, Option<u32>), wall: Color) -> Color {
+        let (m, accent) = self.main(windows, wall);
+        match p {
+            Paint::Glass => m.glass,
+            Paint::Border => m.border,
+            Paint::Text => m.text,
+            Paint::Muted => m.muted,
+            Paint::Accent => accent,
+        }
+    }
+    pub fn paint_mut(&mut self, p: Paint, dark: bool) -> &mut String {
+        let c = if dark { &mut self.black } else { &mut self.white };
+        match p {
+            Paint::Glass => &mut c.glass,
+            Paint::Border => &mut c.border,
+            Paint::Text => &mut c.text,
+            Paint::Muted => &mut c.muted,
+            Paint::Accent => &mut self.accent,
+        }
+    }
 }
 
+/// The sign on the start button, in the colour of the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mark {
+    #[default]
+    Windows,
+    Nova,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
-    pub order: Vec<Island>,
+    /// The three blocks, and what is in each of them.
+    pub left: Vec<Island>,
+    pub middle: Vec<Island>,
+    pub right: Vec<Island>,
+    /// Corner radius of the blocks.
+    pub corners: u8,
+    /// Of the panels that open above them.
+    pub panel_corners: u8,
+    /// What is on the start button, unless there is a picture for it.
+    pub mark: Mark,
+    pub maximised: Maximised,
+    pub shows: Shows,
+    /// Words of one's own for the greeting.
+    pub text: String,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
-    pub floating_panels: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -191,6 +304,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// Pointing at a preview shows the window in full size.
+    pub peek: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -212,9 +327,43 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
+            self.show(Island::Tray);
+        }
+    }
+    pub fn blocks(&self) -> [&Vec<Island>; 3] {
+        [&self.left, &self.middle, &self.right]
+    }
+    pub fn blocks_mut(&mut self) -> [&mut Vec<Island>; 3] {
+        [&mut self.left, &mut self.middle, &mut self.right]
+    }
+    /// Which block it is in, and where in there.
+    pub fn place(&self, i: Island) -> Option<(usize, usize)> {
+        self.blocks().iter().enumerate().find_map(|(b, v)| Some((b, v.iter().position(|x| *x == i)?)))
+    }
+    pub fn has(&self, i: Island) -> bool {
+        self.place(i).is_some()
+    }
+    pub fn remove(&mut self, i: Island) {
+        self.blocks_mut().into_iter().for_each(|v| v.retain(|x| *x != i));
+    }
+    /// Take it from where it is to a place in a block, counted without it.
+    pub fn put(&mut self, i: Island, block: usize, at: usize) {
+        self.remove(i);
+        let v = &mut self.blocks_mut()[block];
+        v.insert(at.min(v.len()), i);
+    }
+    /// Where it goes when it is switched on and nobody says where.
+    pub fn show(&mut self, i: Island) {
+        if self.has(i) {
+            return;
+        }
+        match i {
+            Island::Tray | Island::Pill => self.put(i, 0, usize::MAX),
+            Island::Apps => self.put(i, 1, usize::MAX),
+            Island::Status | Island::ShowDesktop => self.put(i, 2, usize::MAX),
+            _ => {
+                let clock = self.right.iter().position(|x| *x == Island::Status);
+                self.put(i, 2, clock.unwrap_or(usize::MAX));
             }
         }
     }
@@ -224,6 +373,8 @@ impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
     pub const GAP_MAX: u8 = 32;
+    pub const CORNERS_MAX: u8 = 20;
+    pub const PANEL_CORNERS_MAX: u8 = 32;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -249,10 +400,37 @@ pub struct WeatherCfg {
 #[serde(default)]
 pub struct SearchCfg {
     pub engine: Engine,
+    /// What is searched besides the apps.
+    pub settings: bool,
     pub files: bool,
-    pub recent: bool,
-    /// Every app below the pins in Start; without it the search still finds them.
-    pub all_apps: bool,
+    pub folders: bool,
+    pub commands: bool,
+    pub actions: bool,
+    /// Where files are looked for. `None`: in the folders everyone has.
+    pub places: Option<Vec<String>>,
+    /// Patterns of what is not to be found, such as `*.log`.
+    pub hide: Vec<String>,
+    /// Remember what is opened and picked, see `learned`.
+    pub learn: bool,
+    /// What Start shows below its search, from the top.
+    pub parts: Vec<Part>,
+}
+impl SearchCfg {
+    /// Is anything on the disks searched?
+    pub fn disk(&self) -> bool {
+        self.files || self.folders
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    Pinned,
+    Apps,
+    Recent,
+    Places,
+}
+impl Part {
+    pub const ALL: [Part; 4] = [Part::Pinned, Part::Apps, Part::Recent, Part::Places];
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -295,31 +473,32 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             own_files: true,
-            smooth_snip: None,
-            own_tasks: true,
+            smooth_snip: true,
             own_desktop: true,
             find_key: true,
+            own_run: true,
             settings_key: 0,
             clock: Clock::Auto,
             week_starts_monday: true,
-            updates: true,
-            welcomed: false,
+            power_screen: false,
         }
     }
 }
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
+            theme: Theme::Dark,
             glass: Glass::Live,
-            tint: 0.62,
+            tint: Look::TINT,
             accent: String::new(),
             font: String::new(),
-            style: MotionStyle::Springy,
+            style: MotionStyle::Calm,
             speed: MotionSpeed::Normal,
             genie: false,
             marquee: true,
             album_colour: true,
+            black: Colours::default(),
+            white: Colours::default(),
         }
     }
 }
@@ -328,23 +507,31 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps],
+            left: vec![Tray],
+            middle: vec![Apps],
+            right: vec![Status],
+            corners: 8,
+            panel_corners: 28,
+            mark: Mark::Windows,
+            maximised: Maximised::Join,
+            shows: Shows::Greeting,
+            text: String::new(),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
             work_area_gap: 8,
-            edge_gap: 8,
+            edge_gap: 5,
             icon_size: 26.0,
             magnify: true,
+            peek: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
-            start_on_left: false,
+            start_on_left: true,
             start_folders: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
@@ -354,7 +541,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: false, timer: false, stash: false, todo: false, notifications: false, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -364,12 +551,12 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, settings: true, files: true, folders: true, commands: true, actions: true, places: None, hide: vec![], learn: true, parts: vec![Part::Pinned, Part::Apps, Part::Recent] }
     }
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -387,9 +574,11 @@ impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(mut t) = text.parse::<toml::Table>() else { return Config::default() };
-        // An island that is no more must not cost the order of the others.
-        if let Some(order) = t.get_mut("bar").and_then(|b| b.get_mut("order")).and_then(|o| o.as_array_mut()) {
-            order.retain(|i| i.as_str() != Some("ai"));
+        // An island this version does not know must not cost the block the others.
+        for block in ["left", "middle", "right"] {
+            if let Some(v) = t.get_mut("bar").and_then(|b| b.get_mut(block)).and_then(|o| o.as_array_mut()) {
+                v.retain(|i| i.clone().try_into::<Island>().is_ok());
+            }
         }
         fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
             let Some(v) = t.get(k) else { return T::default() };
@@ -431,17 +620,29 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
+        for block in self.bar.blocks_mut() {
+            block.retain(|i| seen.insert(*i));
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        for must in [Island::Apps, Island::Status] {
+            self.bar.show(must);
+        }
+        self.bar.corners = self.bar.corners.min(Bar::CORNERS_MAX);
+        self.bar.panel_corners = self.bar.panel_corners.min(Bar::PANEL_CORNERS_MAX);
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { Look::TINT };
         self.bar.work_area_gap = self.bar.work_area_gap.min(Bar::GAP_MAX);
         self.bar.edge_gap = self.bar.edge_gap.min(Bar::GAP_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
-        if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
+        let mut seen = vec![];
+        self.search.parts.retain(|p| !seen.contains(p) && { seen.push(*p); true });
+        for dark in [true, false] {
+            for p in Paint::ALL.into_iter().filter(|p| *p != Paint::Accent) {
+                let s = self.look.paint_mut(p, dark);
+                if Color::parse(s).is_none() {
+                    s.clear();
+                }
+            }
+        }
+        if !matches!(self.look.accent.as_str(), "" | "windows" | "wallpaper") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
@@ -480,17 +681,15 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        assert!(!c.bar.has(Island::ShowDesktop));
+        c.bar.show(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
     #[test]
     fn bar_gaps_are_independent_and_old_settings_keep_the_edge_default() {
         let old = Config::parse("[bar]\nwork_area_gap = 19");
-        assert_eq!((old.bar.edge_gap, old.bar.work_area_gap), (8, 19));
+        assert_eq!((old.bar.edge_gap, old.bar.work_area_gap), (5, 19));
         let changed = Config::parse("[bar]\nedge_gap = 24\nwork_area_gap = 0");
         assert_eq!((changed.bar.edge_gap, changed.bar.work_area_gap), (24, 0));
         assert_eq!(Config::parse("[bar]\nedge_gap = 240").bar.edge_gap, Bar::GAP_MAX);
@@ -498,24 +697,44 @@ mod tests {
 
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
-        assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
+        let mut c = Config::parse("[bar]\nleft = [\"pill\"]");
+        assert!(c.bar.tray_pins.is_empty() && !c.bar.has(Island::Tray));
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
-        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
+        assert_eq!(c.bar.left, [Island::Pill, Island::Tray]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
-        c.bar.order.rotate_left(1);
+        c.bar.put(Island::Tray, 2, 0);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
-        assert_eq!(c.bar.order.last(), Some(&Island::Tray));
-        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+        assert_eq!((c.bar.left.as_slice(), c.bar.right.as_slice()), (&[Island::Pill][..], &[Island::Tray, Island::Status][..]));
+    }
+    #[test]
+    fn everything_has_one_place_in_one_block() {
+        let mut b = Bar::default();
+        assert_eq!(b.blocks(), [&vec![Island::Tray], &vec![Island::Apps], &vec![Island::Status]]);
+        for i in Island::ALL {
+            b.show(*i);
+            b.show(*i);
+        }
+        assert_eq!(b.blocks().iter().map(|v| v.len()).sum::<usize>(), Island::ALL.len());
+        assert_eq!(b.right.last(), Some(&Island::ShowDesktop), "the corner of the screen");
+        b.put(Island::Cpu, 0, 0);
+        assert_eq!(b.place(Island::Cpu), Some((0, 0)));
+        b.put(Island::Cpu, 0, 9);
+        assert_eq!(b.place(Island::Cpu), Some((0, b.left.len() - 1)));
+        b.remove(Island::Cpu);
+        assert!(!b.has(Island::Cpu));
+        // Twice, unknown or missing: every block is repaired, and nothing else is lost.
+        let c = Config::parse("[bar]\nleft = [\"cpu\", \"ai\", \"cpu\", \"status\"]\nright = [\"cpu\", \"status\", \"gpu\"]\nmiddle = []");
+        assert_eq!(c.bar.blocks(), [&vec![Island::Cpu, Island::Status], &vec![Island::Apps], &vec![Island::Gpu]]);
+        assert_eq!(Config::parse("[bar]\ncorners = 200").bar.corners, Bar::CORNERS_MAX);
     }
     #[test]
     fn languages_round_trip() {
-        for lang in ["auto", "en", "pl", "ru"] {
+        for lang in ["auto", "en"] {
             let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
             assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
             assert_eq!(c.general.language, lang);
@@ -524,13 +743,10 @@ mod tests {
     }
     #[test]
     fn one_bad_value_costs_one_value() {
-        let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
-            assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
-        }
+        let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\nleft = [\"cpu\", \"cpu\"]\n");
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, Look::TINT, "Ola", Size::Normal));
+        assert_eq!(c.bar.blocks(), [&vec![Island::Cpu], &vec![Island::Apps], &vec![Island::Status]]);
         assert_eq!(Config::parse("not toml ["), Config::default());
-        assert_eq!(Config::parse("[bar]\norder = [\"apps\", \"ai\", \"cpu\", \"status\", \"pill\"]").bar.order, [Island::Apps, Island::Cpu, Island::Status, Island::Pill]);
     }
     #[test]
     fn a_broken_file_is_kept() {
@@ -546,5 +762,23 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn the_themes_have_colours_that_can_be_changed() {
+        let (blue, sys) = (color::rgb(0x7aa2f7), (false, Some(0x3060c0)));
+        let mut c = Config::parse("[look]\n[look.black]\nglass = \"#101820\"\ntext = \"nonsense\"\n");
+        assert_eq!((c.look.black.glass.as_str(), c.look.black.text.as_str()), ("#101820", ""));
+        let p = c.look.palette(sys, blue);
+        assert!(p.dark, "black is the default, whatever Windows has");
+        assert_eq!((p.solid.hex().as_str(), p.text, p.accent), ("#101820", Color::WHITE, Color::WHITE));
+        c.look.accent = "wallpaper".into();
+        assert_eq!(c.look.palette(sys, blue).accent, blue);
+        c.look.theme = Theme::Light;
+        c.look.accent.clear();
+        let p = c.look.palette(sys, blue);
+        assert_eq!((p.solid, p.accent, p.rim), (Color::WHITE, Color::BLACK, color::rgb(0xdcdcdc)), "the other theme keeps its own");
+        *c.look.paint_mut(Paint::Border, false) = "#ff0000".into();
+        let back = Config::parse(&toml::to_string(&c).unwrap());
+        assert_eq!(back.look, c.look);
     }
 }

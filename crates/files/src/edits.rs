@@ -6,10 +6,17 @@ use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
-    let edit = ST.with_borrow(|st| st.edit);
+    let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
+    // whatever was being searched for, this is the address again
+    if crate::finding::end_filter() { load(unsafe { GetAncestor(tab, GA_ROOT) }, listing::place()); }
+    ui::set_asking(false);
     unsafe {
+        SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize); // EM_SETCUEBANNER: no hint
+        SetWindowTextW(edit, w(&address_text(&listing::place())).as_ptr());
+        ui::place_edit(tab);
         ShowWindow(edit, SW_SHOW);
         SetFocus(edit);
+        InvalidateRect(tab, ptr::null(), 0);
     }
     put(edit, EM_SETSEL, 0, -1);
 }
@@ -92,6 +99,7 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: 
         }
         if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
         let result = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);
+        ui::rename_box::cover(h, m, wp);
         if m == WM_KILLFOCUS { crate::finding::end_filter(); }
         if ui::asking() && (matches!(m, WM_CHAR | WM_PASTE | WM_CUT) || m == WM_KEYDOWN && wp == 46) {
             let mut buf = vec![0u16; GetWindowTextLengthW(h) as usize + 1];

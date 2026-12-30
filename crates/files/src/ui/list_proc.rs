@@ -41,9 +41,31 @@ unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     result
 }
 
+/// The list as it paints itself, on glass.
+unsafe fn paint_veiled(h: HWND) -> LRESULT {
+    thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+    let wdc = BeginPaint(h, &mut ps);
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr);
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if !dc.is_null() {
+        let kept = SaveDC(dc);
+        IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
+        fill_rect_solid(dc, &ps.rcPaint, listbg());
+        DefSubclassProc(h, WM_PRINTCLIENT, dc as usize, 0x4 /* PRF_CLIENT */);
+        RestoreDC(dc, kept);
+        ExcludeClipRect(wdc, 0, 0, cr.right, slide::head_h(h)); // the header paints itself
+        FRAME.with(|f| f.show(wdc, &ps.rcPaint));
+    }
+    EndPaint(h, &ps);
+    0
+}
+
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if m == WM_PAINT { list_bar::follow(h); }
     if m == WM_PAINT && viewmode::compact_icon() { crate::listing::small_columns(h); } // a new size reset them some messages ago
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT {
@@ -72,6 +94,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if m == WM_PAINT && list_draw::coming(h) { InvalidateRect(h, ptr::null(), 0); }
     if m == WM_PAINT && (slide::paint(h) || list_draw::fade_paint(h)) { return 0; }
+    if m == WM_PAINT && wp == 0 && winrust_common::backbuf::veil() > 0 { return paint_veiled(h); }
     if m == WM_TIMER && wp == slide::TIMER { slide::tick(h); return 0; }
     if m == WM_SIZE { slide::cancel(h); }
     if m == WM_DESTROY { list_draw::fade_over(); }
@@ -113,8 +136,8 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         let dc = wp as HDC;
         SetTextColor(dc, pal().text);
         SetBkColor(dc, pill());
-        if BRUSH.get() == 0 { BRUSH.set(CreateSolidBrush(pill()) as isize); }
-        return BRUSH.get();
+        SetBkMode(wp as HDC, if winrust_common::backbuf::veil() > 0 { TRANSPARENT as i32 } else { OPAQUE as i32 });
+            return box_brush();
     }
     if matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) && checks::press(h, POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 }) { return 0; }
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
@@ -229,11 +252,6 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     let (dc, mut r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
                     fill_rect_solid(dc, &r, pal().bg);
                     r.bottom -= under_header();
-                    let mut client = RECT::default();
-                    GetClientRect(h, &mut client);
-                    if r.right < client.right && r.right > r.left {
-                        fill(dc, rc(r.right - 1, r.top, r.right, r.bottom), pal().line, 0);
-                    }
                     let mut buf = [0u16; 128];
                     let mut it: HDITEMW = std::mem::zeroed();
                     it.mask = HDI_TEXT;

@@ -39,7 +39,7 @@ pub(crate) fn refresh() {
 unsafe fn write() -> Result<()> { unsafe {
     let exe = std::env::current_exe()?;
     // The pins are read inside the lock: of two writers the later one then always has the newest list.
-    let _guard = pins::EditLock::named(r"Local\WinRust.RustExplorer.JumpList")?;
+    let _guard = pins::EditLock::named(r"Local\Nova.RustExplorer.JumpList")?;
     let folders = pins::known_folders();
     let pins = pins::load(&folders);
     let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;

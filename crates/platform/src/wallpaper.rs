@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn another_picture_is_told_of_once_and_other_settings_are_not() {
-        let key = format!(r"Software\SmoothDesktop.TestWallpaper{}", std::process::id());
+        let key = format!(r"Software\NovaDesktop.TestWallpaper{}", std::process::id());
         let set = |name: &str, v: &str| util::reg_set_text(HKEY_CURRENT_USER, &key, name, v).unwrap();
         set("WallPaper", "old.jpg");
         let (tx, rx) = channel();

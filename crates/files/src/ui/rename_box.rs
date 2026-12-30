@@ -130,13 +130,13 @@ unsafe fn paint(edit: HWND, text: &[u16]) {
         let (a, b) = selection(edit);
         if a < b && b <= text.len() {
             let to = if b == text.len() { x + extent(dc, text) } else { letter(edit, b) };
-            fill(dc, rc(letter(edit, a), 0, to, cr.bottom), mix(pill(), pal().accent, 0.45), sc(3));
+            fill(dc, rc(letter(edit, a), 0, to, cr.bottom), mix(pill(), pal().accent, 0.35), sc(3));
         }
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, pal().text);
         TextOutW(dc, x, 0, text.as_ptr(), text.len() as i32);
         SelectObject(dc, old);
-        BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+        FRAME.with(|f| f.show(wdc, &cr));
     }
     EndPaint(edit, &ps);
 }
@@ -175,10 +175,28 @@ unsafe fn caret(edit: HWND) {
     SetCaretPos(if i < text.len() { letter(edit, i) } else { letter(edit, 0) + measure(edit, &text).0 }, 0);
 }
 
+/// On glass that is not black, what an edit paints by itself would be a hole: it is covered like the rest.
+pub(crate) unsafe fn cover(edit: HWND, m: u32, wp: WPARAM) {
+    if !winrust_common::backbuf::light() || m != WM_PAINT && draws(m, wp) == Draws::Not || IsWindow(edit) == 0 { return; }
+    thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+    HideCaret(edit);
+    let wdc = GetDC(edit);
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(edit, &mut cr);
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if !dc.is_null() {
+        BitBlt(dc, 0, 0, cr.right, cr.bottom, wdc, 0, 0, SRCCOPY);
+        FRAME.with(|f| f.show(wdc, &cr));
+    }
+    ReleaseDC(edit, wdc);
+    ShowCaret(edit);
+}
+
 /// Hands a message to the edit control's own procedure, and sees to its looks.
 pub(crate) unsafe fn message(edit: HWND, m: u32, wp: WPARAM, own: &dyn Fn(u32, WPARAM, LPARAM) -> LRESULT, lp: LPARAM) -> LRESULT {
     if !here() {
         let r = own(m, wp, lp);
+        cover(edit, m, wp);
         if m == WM_NCPAINT && !desk() && GetWindowLongPtrW(edit, GWL_STYLE) & WS_BORDER as isize != 0 { line(edit); }
         return r;
     }

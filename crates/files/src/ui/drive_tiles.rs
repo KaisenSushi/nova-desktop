@@ -3,14 +3,14 @@
 //! test, keyboard and scrolling work on whole tiles; the tile itself is painted here.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-use windows_sys::Win32::{Graphics::GdiPlus::*, UI::Input::KeyboardAndMouse::GetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 
 const PAD: i32 = 10; // from the card's edge to what is on it, and between the icon and the text
 const TEXT_W: i32 = 200; // the text and the bar are never narrower
 const TITLE_H: i32 = 20;
-const BAR_H: i32 = 8;
+const BAR_H: i32 = 4;
 const NOTE_H: i32 = 18;
-const BAR_GAP: i32 = 3; // above and below the bar
+const BAR_GAP: i32 = 5; // above and below the bar
 const TEXT_H: i32 = TITLE_H + BAR_GAP + BAR_H + BAR_GAP + NOTE_H;
 
 /// The size of a tile with its margins, in logical pixels, and whether the text stands beside the icon or under it.
@@ -54,12 +54,12 @@ pub(crate) unsafe fn leave(list: HWND) {
     ImageList_Destroy(il as _);
 }
 
-/// The usage bar of a drive like Windows' "This PC": grey, red once the drive is more than 90 % full.
+/// The usage bar of a drive: in the accent colour, red once the drive is more than 90 % full.
 pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u64, u64)) {
     let (h, used) = (bar.bottom - bar.top, 1.0 - free as f32 / total as f32);
     fill(dc, bar, mix(back, pal().text, 0.12), h);
     let w = ((bar.right - bar.left) as f32 * used) as i32;
-    fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().dim }, h);
+    fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, h);
 }
 
 /// "56 GB free of 238 GB"
@@ -85,8 +85,8 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             CDRF_DODEFAULT as isize
         }
         CDDS_ITEMPREPAINT => {
-            let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| (r.name.clone(), r.icon))));
-            let Some((name, icon)) = row else { return CDRF_DODEFAULT as isize };
+            let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| r.name.clone())));
+            let Some(name) = row else { return CDRF_DODEFAULT as isize };
             let t = tile(view_size());
             let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
@@ -96,16 +96,16 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
-            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
+            draw_tile(dc, grid_card_rect(cell), t, &name, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,
     }
 }
 
-unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
+unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, back: u32) {
     let Some((title, kind, cap)) = drive_info(root) else { return };
-    if back != listbg() { fill(dc, card, back, sc(10)); }
+    if back != listbg() { fill_clear(dc, card, back, sc(20)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
     let text_h = sc(if cap.is_some() { TEXT_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar
     let (ix, iy, left, mut y) = if t.beside {
@@ -114,11 +114,13 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     } else {
         ((card.left + card.right - px) / 2, card.top + pad, card.left + pad, card.top + 2 * pad + px)
     };
-    draw_icon(dc, icon, ix, iy, px);
     let (right, align) = (card.right - pad, if t.beside { DT_LEFT } else { DT_CENTER });
     let (f_name, f_note) = list_fonts();
     SetBkMode(dc, TRANSPARENT as i32);
-    let old = SelectObject(dc, f_name as HFONT);
+    // the outline the left pane has for it
+    let old = SelectObject(dc, kept_font(t.icon * 3 / 4, 400, winrust_common::style::icon_face()) as HFONT);
+    text(dc, if known_local_drive(root.as_bytes()[0]) { "\u{EDA2}" } else { "\u{E8CE}" }, rc(ix, iy, ix + px, iy + px), pal().text, DT_CENTER);
+    SelectObject(dc, f_name as HFONT);
     text(dc, &title, rc(left, y, right, y + sc(TITLE_H)), pal().text, align);
     y += sc(TITLE_H);
     if let Some(cap) = cap {
@@ -129,17 +131,6 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     SelectObject(dc, f_note as HFONT);
     text(dc, &cap.map_or_else(|| kind.to_string(), free_text), rc(left, y, right, y + sc(NOTE_H)), pal().dim, align);
     SelectObject(dc, old);
-}
-
-/// The system image list's icon `idx` at `px` pixels, from its sharpest source.
-unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
-    let (bmp, mut g) = (crate::desk_icons::ensure_cached(idx, px), ptr::null_mut());
-    if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
-        GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px);
-        GdipDeleteGraphics(g);
-    } else if idx >= 0 {
-        ImageList_Draw(small_icons() as _, idx, dc, x, y, ILD_TRANSPARENT);
-    }
 }
 
 #[cfg(test)]

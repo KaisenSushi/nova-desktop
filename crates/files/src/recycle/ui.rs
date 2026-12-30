@@ -12,7 +12,7 @@ pub fn run() {
         SORT_COL.store(2, Relaxed); // the header's arrow: newest deletion first
         SORT_ASC.store(false, Relaxed);
         let inst = GetModuleHandleW(ptr::null());
-        let cls = w("RxBin");
+        let cls = w("NovaBin");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(window::proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW), hIcon: LoadIconW(inst, 120 as _), hbrBackground: CreateSolidBrush(crate::ui::pal().bg), ..std::mem::zeroed() });
         let p = winrust_common::place::centered(crate::ui::sc(1040), crate::ui::sc(640));
         let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
@@ -83,12 +83,6 @@ pub(super) unsafe fn invalidate_header(h: HWND) {
     GetClientRect(h, &mut cr);
     let head = rc(0, 0, cr.right, crate::ui::sc(HEAD_H));
     InvalidateRect(h, &head, 0);
-}
-
-/// The bin's own icon is full or empty: throw the cached one away when that may have changed.
-pub(super) unsafe fn drop_big_icon() {
-    let old = BIG_ICON.replace(0);
-    if old != 0 { DestroyIcon(old as HICON); }
 }
 
 /// Shows what the search leaves of the bin, in the current order.
@@ -164,7 +158,6 @@ pub(super) unsafe fn each(h: HWND, which: &HashSet<PathBuf>, op: impl Fn(&Item) 
     });
     if !done.is_empty() {
         ALL.with_borrow_mut(|v| v.retain(|it| !done.contains(&it.info)));
-        drop_big_icon(); // full / empty may have changed
         apply(h);
     }
     if !failed.is_empty() { warn(h, &failed.join("\n")); }
@@ -190,7 +183,6 @@ pub(super) unsafe fn command(h: HWND, id: usize) {
             if !all.is_empty() && ask(h, &tf!("Очистить корзину ({})? Это нельзя отменить.", "Empty the Recycle Bin ({} item(s))? This cannot be undone.", ar: "إفراغ سلة المحذوفات ({} عنصر)؟ لا يمكن التراجع عن هذا الإجراء.", ja: "ごみ箱を空にしますか ({} 個)? 元に戻せません。", pt: "Esvaziar a Lixeira ({} item(ns))? Isso não pode ser desfeito.", zh: "清空回收站（{} 个项目）？此操作无法撤消。", es: "¿Vaciar la Papelera de reciclaje ({} elemento(s))? No se puede deshacer.", de: "Papierkorb leeren ({} Elemente)? Das kann nicht rückgängig gemacht werden.", fr: "Vider la Corbeille ({} élément(s)) ? Cette action est irréversible.", tr: "Geri Dönüşüm Kutusu boşaltılsın mı ({} öğe)? Bu işlem geri alınamaz.", tw: "確定要清理資源回收筒（{} 個項目）嗎？此動作無法復原。", uk: "Очистити Кошик ({})? Цю дію неможливо скасувати.", pl: "Opróżnić Kosz (elementy: {})? Tego nie można cofnąć.", all.len())) {
                 if SHEmptyRecycleBinW(h, ptr::null(), SHERB_NOCONFIRMATION) >= 0 {
                     ALL.with_borrow_mut(|v| v.clear());
-                    drop_big_icon();
                     apply(h);
                 } else {
                     reload(h); // the shell could not empty it: show what is really there

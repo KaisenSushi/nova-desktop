@@ -9,8 +9,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 static ON: AtomicBool = AtomicBool::new(true);
 static READ_AT: AtomicU64 = AtomicU64::new(0);
 
-/// Whether Windows' animation effects are on.
+/// Our own switch for it, beside that of Windows.
+pub fn set_own(on: bool) { OWN.store(on, Relaxed); }
+static OWN: AtomicBool = AtomicBool::new(true);
+
+/// Whether Windows' animation effects are on, and ours too.
 pub fn enabled() -> bool {
+    if !OWN.load(Relaxed) { return false; }
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
     let now = unsafe { GetTickCount64() };

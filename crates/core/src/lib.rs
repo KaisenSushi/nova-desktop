@@ -9,8 +9,11 @@ pub mod edit;
 pub mod feeds;
 pub mod i18n;
 pub mod ics;
+pub mod ink;
 pub mod layout;
+pub mod learned;
 pub mod looks;
+pub mod pages;
 pub mod quickadd;
 pub mod release;
 pub mod removal;
@@ -21,9 +24,7 @@ pub mod tasks;
 pub mod toast;
 pub mod tray_menu;
 
-pub use smooth_shapes::{color, geom, rect, Rect};
+pub use smooth_shapes::{color, geom, icons, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth Desktop";
-/// What it was called before.
-pub const WAS: &str = "Smooth";
+pub const APP: &str = "Nova Desktop";

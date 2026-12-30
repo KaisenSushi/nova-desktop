@@ -22,7 +22,7 @@ pub fn set_section_folded(s: Section, folded: bool) {
     FOLDED.set(if folded { FOLDED.get() | b } else { FOLDED.get() & !b });
 }
 
-fn drives_label() -> &'static str { t!("Диски", "Drives", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "磁盘分区", cs: "Disky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "磁碟分區", ko: "드라이브", uk: "Диски", pl: "Dyski") }
+pub(crate) fn drives_label() -> &'static str { t!("Диски", "Drives", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "磁盘分区", cs: "Disky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "磁碟分區", ko: "드라이브", uk: "Диски", pl: "Dyski") }
 pub(crate) fn network_label() -> &'static str { t!("Сеть", "Network", ar: "الشبكة", ja: "ネットワーク", pt: "Rede", zh: "网络", cs: "Síť", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć") }
 
 fn head(sec: Section, title: &str) -> NavItem {
@@ -32,7 +32,7 @@ fn head(sec: Section, title: &str) -> NavItem {
 fn drive_item(d: &Drive) -> NavItem {
     NavItem {
         title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" },
-        cap: d.cap, sec: None,
+        cap: None, sec: None, // how full it is, This PC tells
     }
 }
 
@@ -50,7 +50,7 @@ pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, righ
     // a chevron at the right: a click on the heading folds or unfolds its section
     SelectObject(dc, f_glyph);
     let chevron = if it.sec.is_some_and(section_folded) { "\u{E76C}" } else { "\u{E70D}" };
-    text(dc, chevron, rc(right - sc(28), top, right - sc(8), bottom - sc(1)), ink, DT_CENTER);
+    if it.sec.is_some_and(section_folded) || lit > 0.01 { text(dc, chevron, rc(right - sc(28), top, right - sc(8), bottom - sc(1)), ink, DT_CENTER); }
 }
 
 /// Whether a phone or a camera is connected, as far as is known. Windows is asked behind it: a busy phone does not answer for
@@ -84,14 +84,14 @@ fn nav_fill(h: HWND) {
     let mut v = vec![head(Section::Quick, pins::heading())];
     let mut pin_count = 0;
     if !section_folded(Section::Quick) {
-        v.push(NavItem { title: t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна", pl: "Strona główna").into(), path: home, glyph: "\u{E80F}", cap: None, sec: None });
+        v.push(NavItem { title: home::title().into(), path: RECENT.into(), glyph: "\u{E80F}", cap: None, sec: None });
         let rows = pin_rows();
         pin_count = rows.len();
         v.extend(rows);
         if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
             v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None, sec: None });
         }
-        if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None }); }
+        v.push(NavItem { title: label(&home), path: home, glyph: "\u{E77B}", cap: None, sec: None }); // the folder of the user
         let favorites = labels::folders();
         if !favorites.is_empty() {
             let folded = labels::folded();
@@ -119,6 +119,7 @@ fn nav_fill(h: HWND) {
         v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None });
     }
     nav_icons::ask_again();
+    super::home::refresh();
     PIN_COUNT.set(pin_count);
     NAV.with_borrow_mut(|n| *n = v);
 }

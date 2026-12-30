@@ -23,10 +23,6 @@ const LIFT: f32 = 0.053;
 pub fn zoom(ctx: Ctx) -> f32 {
     (ctx.w.min(ctx.h) / 1080.0).max(0.6)
 }
-/// The ends of the line are round, and stay so when the list opens.
-pub fn radius(w: f32) -> f32 {
-    w / W * FIELD / 2.0
-}
 
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
@@ -36,6 +32,7 @@ fn group(h: &Hit) -> &'static str {
     match h.kind {
         k if k == tr("App") => tr("Apps"),
         k if k == tr("File") || k == tr("Folder") => tr("Files"),
+        k if k == tr("Command") => tr("Commands"),
         k => k,
     }
 }
@@ -45,7 +42,7 @@ pub fn order(hits: &[Hit]) -> Vec<usize> {
     let shown = &hits[..hits.len().min(super::start::ROWS)];
     let mut v: Vec<usize> = (0..shown.len()).collect();
     let first = |i: usize| shown[1..].iter().position(|h| group(h) == group(&shown[i]));
-    v.get_mut(1..).unwrap_or_default().sort_by_key(|i| first(*i));
+    v.get_mut(1..).unwrap_or_default().sort_by_key(|i| (crate::search::late(&shown[*i]), first(*i))); // what comes later moves nothing
     v
 }
 /// The one above or below; it stops at both ends.
@@ -72,7 +69,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     }
     let order = order(&st.results);
     let heads = (0..order.len()).filter(|n| heading(st, &order, *n).is_some()).count() as f32;
-    let list = if order.is_empty() { 110.0 } else { TOP + (order.len() - 1) as f32 * ROW + heads * HEAD };
+    // Room for a full list from the first letter on, so that it opens once and does not jump with every answer.
+    let full = TOP + (super::start::ROWS - 1) as f32 * ROW + 4.0 * HEAD;
+    let list = if order.is_empty() { full } else { full.max(TOP + (order.len() - 1) as f32 * ROW + heads * HEAD) };
     (w, (FIELD + 1.0 + list + PAD) * k)
 }
 
@@ -81,12 +80,13 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area();
     let top = a.cut_top(FIELD * k);
     // The glass itself is the field.
-    let s = ui.spot(top, tr("Quick search"), FIELD * k / 2.0, Act::Field(Field::Search));
+    let s = ui.spot(top, if st.run_box { tr("Run") } else { tr("Quick search") }, FIELD * k / 2.0, Act::Field(Field::Search));
     s.role = Role::Field;
     s.glow = None;
-    ui.p.icon(g::SEARCH, rect(top.x + (MID - 10.0) * k, top.y, 20.0 * k, top.h), 18.0 * k, c.dim);
+    let (sign, hint) = if st.run_box { (g::PROMPT, tr("Run a program, folder or address")) } else { (g::SEARCH, tr("Quick search")) };
+    ui.p.icon(sign, rect(top.x + (MID - 10.0) * k, top.y, 20.0 * k, top.h), 18.0 * k, c.dim);
     let line = rect(top.x + NAME * k, top.y - k, top.w - (NAME + EDGE) * k, top.h);
-    ui.edit(line, Field::Search, tr("Quick search"), 19.0 * k);
+    ui.edit(line, Field::Search, hint, 19.0 * k);
     if !searching(st) {
         return;
     }
@@ -123,9 +123,15 @@ fn row(ui: &mut Ui, r: Rect, i: usize, best: bool, k: f32) {
     };
     let side = if best { 32.0 } else { 20.0 } * k;
     let pic = rect(r.x + (MID - PAD) * k - side / 2.0, q.cy() - side / 2.0, side, side);
-    match &h.icon {
+    match h.face() {
         IconRef::Glyph(gl) => ui.p.icon(*gl, pic, if best { 20.0 } else { 16.0 } * k, text),
-        i => ui.picture(i, pic),
+        i => {
+            if on {
+                // A white icon would be lost on a white highlight.
+                ui.p.fill(pic.inset(-3.0 * k, -3.0 * k), 7.0 * k, ui.c.solid);
+            }
+            ui.picture(i, pic)
+        }
     }
     let mut a = rect(r.x + (NAME - PAD) * k, q.y, r.w - (NAME - PAD + 10.0) * k, q.h);
     if best {
@@ -166,14 +172,24 @@ mod tests {
         assert_eq!((step(&hits, 2, false), step(&hits, 0, false)), (4, 0));
     }
     #[test]
+    fn files_that_come_later_stand_last() {
+        let file = |name: &str| crate::search::file_hit(&smooth_platform::files::Hit { name: name.into(), path: format!("C:\\{name}"), folder: false });
+        let mut known = file("a");
+        known.score = 700;
+        let hits = [hit("app", "App"), known, hit("page", "Settings"), hit("web", "Web"), file("b"), file("c")];
+        assert_eq!(order(&hits), [0, 1, 2, 3, 4, 5]);
+    }
+    #[test]
     fn it_is_one_line_until_something_is_typed() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         assert_eq!(size(&st, ctx), (W, FIELD));
         st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("a"));
+        // It opens once and keeps its height, whatever is found.
+        let none = size(&st, ctx);
         st.results = vec![hit("a", "App"), hit("b", "App"), hit("c", "Web")];
-        assert_eq!(size(&st, ctx).1, FIELD + 1.0 + TOP + 2.0 * ROW + 3.0 * HEAD + PAD);
+        assert_eq!(size(&st, ctx), none);
         assert_eq!(size(&st, Ctx { w: 756.0, h: 1400.0, ..ctx }).0, 420.0);
         // The same share of the screen on all of them, on its side and with any scaling.
         let part = |w: f32, h: f32| (size(&st, Ctx { w, h, ..ctx }).0 / w.max(h) * 1000.0).round();

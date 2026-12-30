@@ -3,7 +3,7 @@
 use super::*;
 use smooth_compose::{Align, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, TextStyle, glass::{Backdrop, Cast}};
 use smooth_motion::Motion;
-use smooth_shapes::color::{Color, Palette};
+use smooth_shapes::color::{Color, Main, Palette};
 use std::rc::Rc;
 use windows::{UI::Composition::{ContainerVisual, Desktop::DesktopWindowTarget}, core::{Interface, Result}, Win32::System::WinRT::{Composition::ICompositorDesktopInterop, CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions}};
 use windows_numerics::Vector3;
@@ -70,7 +70,7 @@ impl Stage {
         queue();
         let (mw, mh) = (m.right - m.left, m.bottom - m.top);
         let win = unsafe {
-            let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxLookGlass"));
+            let (inst, class) = (GetModuleHandleW(ptr::null()), w("NovaLookGlass"));
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() });
             let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | if desk { WS_EX_TOPMOST } else { 0 };
             let h = CreateWindowExW(ex, class.as_ptr(), ptr::null(), WS_POPUP, m.left, m.top, mw, mh, root, ptr::null_mut(), inst, ptr::null());
@@ -84,9 +84,11 @@ impl Stage {
         };
         let look = winrust_common::home::look();
         let light = winrust_common::style::style().light();
-        let a = ui::pal().accent;
-        let byte = |i: u32| (a >> (i * 8) & 255) as f32 / 255.0;
-        let pal = Palette::new(!light, Color { r: byte(0), g: byte(1), b: byte(2), a: 1.0 }, look.map_or(0.62, |l| l.tint));
+        let color = |c: u32| { let [r, g, b, _] = c.to_le_bytes().map(|v| v as f32 / 255.0); Color { r, g, b, a: 1.0 } };
+        let p = ui::pal();
+        let main = Main { glass: color(p.bg), border: color(p.line), text: color(p.text), muted: color(p.dim) };
+        let make = if look.is_some_and(|l| l.liquid) { Palette::liquid } else { Palette::new };
+        let pal = make(color(p.accent), look.map_or(0.62, |l| l.tint), &main);
         let scale = ui::scale();
         let gfx = if let Some(gfx)=RECENT.take() {
             gfx.recover();
@@ -96,7 +98,7 @@ impl Stage {
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(windows::Win32::Foundation::HWND(win.0 as _), false)? };
         let all = c.CreateContainerVisual()?;
         target.SetRoot(&all)?;
-        let style = GlassStyle::new(&gfx, if look.is_none_or(|l| l.glass) { Backdrop::Live } else { Backdrop::Solid }, scale, if light { 0.25 } else { 0.45 })?;
+        let style = GlassStyle::new(&gfx, if look.is_none_or(|l| l.glass) { Backdrop::Live } else { Backdrop::Solid }, scale, if light { 0.25 } else { 0.45 }, (27.0, 27.0))?;
         let glass = Glass::new(&gfx, (mw as f32, mh as f32))?;
         glass.cast(Cast::Panel, 1.0);
         glass.style(&style, &pal, std::time::Duration::ZERO)?;

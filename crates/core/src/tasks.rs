@@ -162,9 +162,26 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// When nothing else tells whose a window is: the app that is called like its program. Some shortcuts start another program,
+/// which then starts the real one from somewhere else.
+pub fn match_name<'a>(exe: &str, names: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let file = exe.rsplit('\\').next()?;
+    let stem = file.get(..file.len().checked_sub(4)?).filter(|s| !s.is_empty() && file[s.len()..].eq_ignore_ascii_case(".exe"))?;
+    // Two of them, and it could be either.
+    let mut same = names.enumerate().filter(|(_, n)| n.eq_ignore_ascii_case(stem));
+    same.next().filter(|_| same.next().is_none()).map(|x| x.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_window_without_a_shortcut_belongs_to_the_app_of_its_name() {
+        let find = |exe: &str, names: &[&str]| match_name(exe, names.iter().copied());
+        assert_eq!(find(r"C:\x\phoenix-2\Discord.exe", &["Disk Cleanup", "Discord", "Discord Phoenix"]), Some(1));
+        assert_eq!(find(r"C:\x\Discord.exe", &["Discord", "discord"]), None);
+        assert!(["", "a", ".exe", r"C:\x\Discord", r"C:\é.exe"].iter().all(|e| find(e, &["Discord", ""]).is_none()));
+    }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }

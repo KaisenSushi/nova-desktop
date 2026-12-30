@@ -502,7 +502,7 @@ mod tests {
             let icc = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES };
             InitCommonControlsEx(&icc);
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
-            let cls = w("RxDeskAlphaDblClkTest");
+            let cls = w("NovaDeskAlphaDblClkTest");
             let registered = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(host_proc), hInstance: inst, lpszClassName: cls.as_ptr(), ..std::mem::zeroed() }) != 0;
             let mut guard = TestCleanup {
                 inst, cls, registered,

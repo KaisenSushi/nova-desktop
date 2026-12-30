@@ -100,10 +100,10 @@ unsafe fn place_wpe_pair_bottom(host: HWND, wall: HWND) {
 unsafe fn create_wpe_pair() {
     let inst = GetModuleHandleW(ptr::null());
     let ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE_U | WS_EX_TRANSPARENT_U | WS_EX_LAYERED;
-    let host = CreateWindowExW(ex, w("WorkerW").as_ptr(), w("rs-wpe-host").as_ptr(),
+    let host = CreateWindowExW(ex, w("WorkerW").as_ptr(), w("nova-wpe-host").as_ptr(),
         WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
     if host.is_null() { return; }
-    let wall = CreateWindowExW(ex, w("WorkerW").as_ptr(), w("rs-wpe-wall").as_ptr(),
+    let wall = CreateWindowExW(ex, w("WorkerW").as_ptr(), w("nova-wpe-wall").as_ptr(),
         WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
     if wall.is_null() { DestroyWindow(host); return; }
     CreateWindowExW(0, w("SHELLDLL_DefView").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 64, 64, host, 0 as _, inst, ptr::null());

@@ -73,7 +73,7 @@ pub(super) fn install() {
         let msg = if let Some(s) = info.payload().downcast_ref::<&str>() { s.to_string() }
             else if let Some(s) = info.payload().downcast_ref::<String>() { s.clone() } else { "panic".into() };
         let bt = std::backtrace::Backtrace::capture().to_string();
-        let line = format!("{} panic at {}: {}\nbacktrace:\n{}\n----\n", std::env::var("RX_PANIC_TAG").unwrap_or_default(), info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default(), msg, bt);
+        let line = format!("{} panic at {}: {}\nbacktrace:\n{}\n----\n", std::env::var("NOVA_PANIC_TAG").unwrap_or_default(), info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default(), msg, bt);
         use std::io::Write as _;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) { let _ = f.write_all(line.as_bytes()); }
         // Keep the shared crash log added with the upstream merge as well as the custom detailed breadcrumb.

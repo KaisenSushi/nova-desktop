@@ -151,7 +151,7 @@ impl Action {
 pub(crate) struct EditLock(HANDLE);
 
 impl EditLock {
-    pub(crate) fn acquire() -> io::Result<Self> { Self::named(r"Local\WinRust.RustExplorer.QuickAccessEdit") }
+    pub(crate) fn acquire() -> io::Result<Self> { Self::named(r"Local\Nova.RustExplorer.QuickAccessEdit") }
 
     pub(crate) fn named(name: &str) -> io::Result<Self> {
         let name = crate::w(name);
@@ -231,7 +231,7 @@ fn update(folders: &[KnownFolder], change: impl FnOnce(&mut Vec<PathBuf>) -> boo
 
 pub fn changed_msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
-    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustQuickAccessChanged").as_ptr()) })
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("NovaQuickAccessChanged").as_ptr()) })
 }
 
 #[cfg(test)]

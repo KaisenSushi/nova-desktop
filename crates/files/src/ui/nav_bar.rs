@@ -33,11 +33,12 @@ pub(crate) unsafe fn hit(h: HWND, x: i32) -> bool {
     x < end && x >= end - sc(STRIP_W) && room(&cr) > 0
 }
 
-/// The thumb: thin at rest, wider while it is pointed at or held.
-pub(crate) unsafe fn paint(dc: HDC, cr: &RECT) {
+/// The thumb: there while the pointer is in the pane (`near`), and wider while it is pointed at or held.
+pub(crate) unsafe fn paint(dc: HDC, cr: &RECT, near: bool) {
     let Some((top, bottom)) = bar_of(nav_content(), cr.bottom).thumb(NAVSCROLL.get()) else { return };
     let held = GRAB.get().is_some();
     let lit = hv(4998, held || HOT.get());
+    if !near && lit <= 0.0 { return; }
     let w = sc(4) + (sc(4) as f32 * lit).round() as i32;
     let right = cr.right - sc(NAV_GRIP + 1);
     fill(dc, rc(right - w, top, right, bottom), mix(pal().bg, pal().text, if held { 0.55 } else { 0.28 + 0.14 * lit }), w);

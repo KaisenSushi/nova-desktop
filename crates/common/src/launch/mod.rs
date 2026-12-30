@@ -292,8 +292,10 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
 
 /// This process really has admin rights: the Administrators group is on. The "basic user" token says it is elevated too
 /// (High integrity), but there the group is deny-only.
+/// Has this process more rights than the desktop? With UAC turned off all of them have the same, and a program that is given
+/// fewer cannot even open the Settings.
 fn elevated() -> bool {
-    unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+    unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 && !session::all_elevated() }
 }
 
 /// The shell's own "open" association: the last resort, and the normal way for `.msc` / `.bat`.

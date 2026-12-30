@@ -2,7 +2,7 @@
 //! All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
-use smooth_core::{APP, WAS};
+use smooth_core::APP;
 use smooth_platform::{apps, task, taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,41 +21,13 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth Desktop";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nova Desktop";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
-}
-
-/// It was called Smooth before: the settings and the start with Windows go on under the new name.
-/// Call it before anything reads the settings.
-pub fn renamed() {
-    if std::env::var_os("SMOOTH_HOME").is_none() {
-        let (from, to) = (folder("LOCALAPPDATA", WAS), folder("LOCALAPPDATA", APP));
-        move_folder(&from, &to);
-    }
-}
-/// All of `from` to `to`, where one of our windows may have been first and left a few files. Settings already there stay.
-fn move_folder(from: &std::path::Path, to: &std::path::Path) {
-    if !from.is_dir() || to.join("config.toml").exists() || std::fs::rename(from, to).is_ok() {
-        return;
-    }
-    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
-        let _ = std::fs::rename(e.path(), to.join(e.file_name()));
-    }
-    let _ = std::fs::remove_dir(from); // only when it is empty
-}
-/// The same for starting with Windows, which may take a moment.
-pub fn renamed_autostart() {
-    let entry = util::reg_text(HKEY_CURRENT_USER, RUN, WAS).is_some();
-    if (task::on(WAS) || entry) && start_with_windows(&exe().to_string_lossy()).is_ok() {
-        let _ = task::remove(WAS);
-        util::reg_delete(HKEY_CURRENT_USER, RUN, WAS);
-        util::reg_delete(HKEY_CURRENT_USER, APPROVED, WAS);
-    }
 }
 
 pub fn autostart() -> bool {
@@ -98,13 +70,13 @@ pub fn hurry_autostart() {
 // The helper for keys over programs that run as administrator. It has their rights, so its file lies where
 // only an administrator can change it.
 
-const KEYS: &str = "Smooth keys";
+const KEYS: &str = "Nova keys";
 /// A file that only an administrator can change.
 pub fn protected(name: &str) -> PathBuf {
-    folder("ProgramFiles", "Smooth").join(name)
+    folder("ProgramFiles", "Nova Desktop").join(name)
 }
 fn keys_file() -> PathBuf {
-    protected("smooth-keys.exe")
+    protected("nova-keys.exe")
 }
 /// Put a program where another one may be running: that one steps aside.
 pub fn put(from: &Path, to: &Path) -> Done {
@@ -144,7 +116,7 @@ pub fn keys_install() -> Done {
 }
 pub fn keys_remove() -> Done {
     keys_end();
-    crate::instead::give();
+    crate::permanent::give_taskmgr();
     task::remove(KEYS)?;
     let to = keys_file();
     if to.exists() {
@@ -155,7 +127,7 @@ pub fn keys_remove() -> Done {
     Ok(())
 }
 pub(crate) fn keys_end() {
-    let _ = Command::new("taskkill.exe").args(["/F", "/IM", "smooth-keys.exe"]).creation_flags(CREATE_NO_WINDOW.0).status();
+    let _ = Command::new("taskkill.exe").args(["/F", "/IM", "nova-keys.exe"]).creation_flags(CREATE_NO_WINDOW.0).status();
     std::thread::sleep(Duration::from_millis(300));
 }
 
@@ -163,10 +135,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth Desktop")
+    folder("LOCALAPPDATA", r"Programs\Nova Desktop")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth Desktop.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Nova Desktop.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -178,14 +150,36 @@ fn stop(file: &Path) -> Done {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(wrong(tr("Smooth Desktop is still running")))
+    Err(wrong(tr("Nova Desktop is still running")))
 }
 
-/// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
+/// Copy this program to the user's programs, with a shortcut and an entry in Installed apps, and start it from there.
 pub fn install() -> Done {
+    let to = put_in_place()?;
+    if exe() != to {
+        Command::new(&to).spawn().map_err(wrong)?;
+    }
+    Ok(())
+}
+/// All of it in one go and without a word, for a script or a version of Windows that comes with us.
+pub fn setup() -> crate::permanent::Outcome {
+    use crate::permanent::{user, Outcome, ON};
+    if !winrust_common::proc::elevated() {
+        return crate::permanent::ask_with("--setup");
+    }
+    let Some(sid) = user() else { return Outcome::Account };
+    // Windows itself is nobody whose desktop this could be.
+    if !sid.starts_with("S-1-5-21-") && !sid.starts_with("S-1-12-") {
+        return Outcome::Account;
+    }
+    let Ok(to) = put_in_place() else { return Outcome::Failed };
+    // The installed copy does the rest, so that it is the one Windows knows.
+    Command::new(to).args([ON, &sid]).creation_flags(CREATE_NO_WINDOW.0).status().ok().and_then(|s| s.code()).map_or(Outcome::Failed, |c| Outcome::from(c as u32))
+}
+fn put_in_place() -> std::result::Result<PathBuf, Error> {
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("smooth-desktop.exe"));
+    let (from, to) = (exe(), home().join("nova-desktop.exe"));
     if from != to {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
@@ -197,7 +191,7 @@ pub fn install() -> Done {
     for (k, v) in [
         ("DisplayName", APP),
         ("DisplayVersion", env!("CARGO_PKG_VERSION")),
-        ("Publisher", env!("CARGO_PKG_AUTHORS")),
+        ("Publisher", "Nova Desktop contributors"),
         ("DisplayIcon", &path),
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
@@ -212,14 +206,13 @@ pub fn install() -> Done {
         if autostart() {
             start_with_windows(&path)?;
         }
-        Command::new(&to).spawn().map_err(wrong)?;
     }
-    Ok(())
+    Ok(to.clone())
 }
 
 /// Another version runs from the same file now: Installed apps should say so.
 pub fn updated() {
-    if exe() == home().join("smooth-desktop.exe") && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_some() {
+    if exe() == home().join("nova-desktop.exe") && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_some() {
         let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion", env!("CARGO_PKG_VERSION"));
     }
 }
@@ -227,19 +220,27 @@ pub fn updated() {
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if ask(tr("Remove Smooth Desktop from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if ask(tr("Remove Nova Desktop from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let to = home().join("smooth-desktop.exe");
+    let to = home().join("nova-desktop.exe");
+    // The shell first: it would start again what is ended here, and Explorer has to be there before it goes.
+    let shell = smooth_platform::shell::there();
+    if crate::permanent::taken() {
+        let done = crate::permanent::ask(false);
+        if done != crate::permanent::Outcome::Done {
+            return Err(wrong(done.text()));
+        }
+    }
+    if shell {
+        crate::wrapper::hand_back();
+    }
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     crate::parts::give_folders();
     taskbar::restore();
     set_autostart(false)?;
-    if crate::permanent::taken() {
-        crate::permanent::ask(false);
-    }
-    if keys_file().exists() {
+    if keys_file().exists() || crate::permanent::wrapper().exists() {
         util::run(&exe().to_string_lossy(), "--keys-remove", true);
         // Our own file may be about to go.
         std::thread::sleep(Duration::from_secs(2));
@@ -247,13 +248,16 @@ pub fn uninstall() -> Done {
     let _ = std::fs::remove_file(shortcut());
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
-    let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
+    let ours = std::env::var_os("NOVA_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
         smooth_core::store::forget(&util::data_dir());
     }
-    ask(tr("Smooth Desktop has been removed."), MB_OK | MB_ICONINFORMATION);
+    ask(tr("Nova Desktop has been removed."), MB_OK | MB_ICONINFORMATION);
+    for e in ["old.exe", "new.exe"] {
+        let _ = std::fs::remove_file(to.with_extension(e));
+    }
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.
@@ -267,10 +271,10 @@ pub fn uninstall() -> Done {
 }
 
 pub fn failed(e: &Error) {
-    if std::env::var_os("SMOOTH_TEST").is_some() {
+    if std::env::var_os("NOVA_TEST").is_some() {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("Smooth Desktop"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), w!("Nova Desktop"), MB_OK | MB_ICONERROR);
     }
 }

@@ -1,4 +1,4 @@
-//! Permanent mode: we are the shell of Windows, and neither Explorer nor its Task Manager is ever started.
+//! Permanent mode: we are the shell of Windows, and Explorer is never started. Its Task Manager stays as it is.
 //!
 //! Windows is told so in the registry only; no file of its own is touched. What it is told to start is a copy of this
 //! program in a folder that only an administrator can change: Windows starts no shell from anywhere else, and what stands
@@ -24,7 +24,6 @@ pub const SHELL: &str = "--shell";
 pub const INTERCEPT: &str = "--intercept-explorer";
 pub const ON: &str = "--permanent-on";
 pub const OFF: &str = "--permanent-off";
-const TASKMGR: &str = crate::instead::FLAG;
 
 const NT: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
@@ -32,11 +31,13 @@ const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const EVERYONE: &str = r"SYS:Microsoft\Windows NT\CurrentVersion\Winlogon";
 const EACH: &str = r"USR:Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 /// Ours, in the settings of the user: which program to run, and how things were before.
-const OWN: &str = r"Software\Smooth Desktop\Permanent";
+const OWN: &str = r"Software\Nova Desktop\Permanent";
 /// What opens a folder, for this user.
 const FOLDERS: [&str; 3] = ["Directory", "Folder", "Drive"];
-const ROLLBACK: &str = "Smooth Desktop rollback";
-const RESCUE: &str = "Smooth Desktop rescue";
+const ROLLBACK: &str = "Nova Desktop rollback";
+const RESCUE: &str = "Nova Desktop rescue";
+/// Ours, for the whole computer: whose shell we are, and what the choice of the shell was before.
+const MACHINE: &str = r"SOFTWARE\Nova Desktop";
 const INSTALL_LOG: &str = "permanent-install.log";
 
 fn log_install(message: &str) {
@@ -65,6 +66,13 @@ impl Reg {
     fn shell_of_all(&self) -> String {
         format!(r"{}{NT}\Winlogon", self.machine.1)
     }
+    fn own(&self) -> String {
+        format!("{}{MACHINE}", self.machine.1)
+    }
+    /// What the mapping was before we set it. Another shell may have needed the same.
+    fn mapped_before(&self) -> Option<String> {
+        util::reg_text(self.machine.0, &self.own(), "Mapping")
+    }
     fn mine(&self, key: &str) -> String {
         format!("{}{key}", self.user.1)
     }
@@ -84,10 +92,10 @@ impl Reg {
 
 /// The copy that Windows starts.
 pub fn wrapper() -> PathBuf {
-    install::protected("smooth-shell.exe")
+    install::protected("nova-shell.exe")
 }
 fn named(line: &str) -> bool {
-    line.to_lowercase().contains(r"\smooth-shell.exe")
+    line.to_lowercase().contains(r"\nova-shell.exe")
 }
 /// The program this user runs, as the copy above has to know it.
 pub fn program() -> Option<PathBuf> {
@@ -102,12 +110,36 @@ pub fn chosen() -> bool {
 pub fn taken() -> bool {
     left(&Reg::real())
 }
+/// The mapping reads the same whoever has set it. It is somebody else's if they are the shell of this user, or stand in
+/// for Explorer: that place is one for all users, while the shell is chosen by each. And it stays where it was so before us.
+fn mapped_by_us(r: &Reg) -> bool {
+    let set = match r.mapped_before() {
+        Some(before) => !before.eq_ignore_ascii_case(EACH),
+        None => r.shell().is_some_and(|s| named(&s)),
+    };
+    set &&     r.mapped().is_some_and(|m| m.eq_ignore_ascii_case(EACH)) && r.shell().is_none_or(|s| named(&s)) && r.debugger("explorer.exe").is_none_or(|l| named(&l))
+}
 fn left(r: &Reg) -> bool {
-    r.debugger("explorer.exe").is_some_and(|l| named(&l)) || r.debugger("taskmgr.exe").is_some_and(|l| named(&l)) || r.mapped().is_some_and(|m| m.eq_ignore_ascii_case(EACH)) || r.shell().is_some_and(|s| named(&s))
+    r.debugger("explorer.exe").is_some_and(|l| named(&l)) || r.debugger("taskmgr.exe").is_some_and(|l| named(&l)) || mapped_by_us(r) || r.shell().is_some_and(|s| named(&s))
 }
 
 fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
+}
+
+/// Versions before this one stood in for the Task Manager too: their shell for good, their helper for as long as it ran.
+fn was_taskmgr(line: &str) -> bool {
+    named(line) || line.ends_with(&format!("\" {}", crate::start::OLD_TASKMGR))
+}
+fn free_taskmgr(r: &Reg) {
+    if r.debugger("taskmgr.exe").is_some_and(|l| was_taskmgr(&l)) {
+        util::reg_delete(r.machine.0, &r.options("taskmgr.exe"), "Debugger");
+        empty_out(r.machine.0, &r.options("taskmgr.exe"));
+    }
+}
+/// The Task Manager is that of Windows again. It needs the rights of an administrator.
+pub fn give_taskmgr() {
+    free_taskmgr(&Reg::real());
 }
 
 /// Something else may already stand in one of these places. Then it belongs to somebody, and nothing is changed.
@@ -118,8 +150,6 @@ fn free(r: &Reg) -> Result<()> {
         || others(r.mapped(), |m| m.eq_ignore_ascii_case(EVERYONE) || m.eq_ignore_ascii_case(EACH))
         || others(r.shell(), named)
         || others(r.debugger("explorer.exe"), named)
-        // The one of the ordinary mode ends in the same word.
-        || others(r.debugger("taskmgr.exe"), |l| named(l) || l.ends_with(&format!("\" {TASKMGR}")))
     {
         return Err(Error::new(ERROR_ALREADY_ASSIGNED.to_hresult(), ""));
     }
@@ -131,16 +161,12 @@ fn take(r: &Reg, wrapper: &Path, program: &Path, autostart: bool) -> Result<()> 
     let set = |key: &str, name: &str, v: &str| util::reg_set_text(r.user.0, key, name, v);
     set(&r.mine(OWN), "Program", &program.to_string_lossy())?;
     util::reg_set_u32(r.user.0, &r.mine(OWN), "Autostart", autostart as u32)?;
-    for (name, line) in [("explorer.exe", format!("\"{w}\" {INTERCEPT}")), ("taskmgr.exe", format!("\"{w}\" {TASKMGR}"))] {
-        let key = r.options(name);
-        // The ordinary mode makes a key that goes when Windows is shut down. This one has to stay.
-        if r.debugger(name).is_some() {
-            util::reg_delete(r.machine.0, &key, "Debugger");
-        }
-        empty_out(r.machine.0, &key);
-        stage(&format!("Configure {name} registration"), util::reg_set_text(r.machine.0, &key, "Debugger", &line))?;
-    }
+    free_taskmgr(r);
+    stage("Configure explorer.exe registration", util::reg_set_text(r.machine.0, &r.options("explorer.exe"), "Debugger", &format!("\"{w}\" {INTERCEPT}")))?;
     stage("Configure per-user shell", set(&r.mine(WINLOGON), "Shell", &format!("\"{w}\"")))?;
+    if r.mapped_before().is_none() {
+        stage("Remember shell selection", util::reg_set_text(r.machine.0, &r.own(), "Mapping", &r.mapped().unwrap_or_default()))?;
+    }
     stage("Configure shell selection", util::reg_set_text(r.machine.0, &r.ini(), "Shell", EACH))?;
     for class in FOLDERS {
         let (key, kept) = (r.folder(class), r.mine(&format!(r"{OWN}\Before\{class}")));
@@ -169,22 +195,21 @@ fn take(r: &Reg, wrapper: &Path, program: &Path, autostart: bool) -> Result<()> 
             Err(e) => stage(&format!("Configure {class} folder handler"), Err(e))?,
         }
     }
-    let done = r.debugger("explorer.exe").is_some_and(|l| named(&l)) && r.debugger("taskmgr.exe").is_some_and(|l| named(&l)) && r.mapped().as_deref() == Some(EACH) && r.shell().is_some_and(|s| named(&s));
+    let done = r.debugger("explorer.exe").is_some_and(|l| named(&l)) && r.mapped().as_deref() == Some(EACH) && r.shell().is_some_and(|s| named(&s));
     if done { Ok(()) } else { Err(wrong("Windows did not retain the shell configuration")) }
 }
-/// The way back, in this order: first Explorer and the Task Manager can be started again, then Windows starts them again,
+/// The way back, in this order: first Explorer can be started again, then Windows starts it again,
 /// then folders are as they were. To start Explorer is up to the caller, and never before this. One step that fails keeps
 /// none of the others from being done.
 fn give(r: &Reg) -> Result<()> {
     // 1
-    for name in ["explorer.exe", "taskmgr.exe"] {
-        if r.debugger(name).is_some_and(|l| named(&l)) {
-            util::reg_delete(r.machine.0, &r.options(name), "Debugger");
-            empty_out(r.machine.0, &r.options(name));
-        }
+    if r.debugger("explorer.exe").is_some_and(|l| named(&l)) {
+        util::reg_delete(r.machine.0, &r.options("explorer.exe"), "Debugger");
+        empty_out(r.machine.0, &r.options("explorer.exe"));
     }
+    free_taskmgr(r);
     // 2
-    if r.mapped().is_some_and(|m| m.eq_ignore_ascii_case(EACH)) {
+    if mapped_by_us(r) {
         let _ = util::reg_set_text(r.machine.0, &r.ini(), "Shell", EVERYONE);
     }
     if r.shell().is_some_and(|s| named(&s)) {
@@ -209,6 +234,7 @@ fn give(r: &Reg) -> Result<()> {
     if left(r) { Err(wrong("")) } else { Ok(()) }
 }
 fn forget(r: &Reg) {
+    util::reg_delete_tree(r.machine.0, &r.own());
     util::reg_delete_tree(r.user.0, &r.mine(OWN));
 }
 /// A key with nothing in it any more.
@@ -244,60 +270,150 @@ pub fn user() -> Option<String> {
     }
 }
 
+/// Where the script finds things. In a test that is a small registry, and nothing is ended.
+struct Places {
+    nt: String,
+    own: String,
+    /// The settings of all users who are signed in.
+    users: String,
+    real: bool,
+    /// Seconds until the first look, and between the ones after it.
+    wait: (u32, u32),
+}
+impl Places {
+    fn real() -> Self {
+        Self { nt: format!("HKLM\\{NT}"), own: format!("HKLM\\{MACHINE}"), users: "HKU".into(), real: true, wait: (90, 10) }
+    }
+}
+
 /// The same four steps for a console, without a line of ours: for when nothing else works. It is run by hand, and by a
-/// task of Windows, as Windows itself (then with `/look`), whenever somebody signs in.
-fn script(sid: &str, exe: &Path) -> String {
-    let look = look(exe, 90);
+/// task of Windows, as Windows itself (then with `/look`), whenever somebody signs in. Like `give` it changes only what
+/// names us, so it does no harm when it is run once too often, or when another shell has come after us.
+fn script(exe: &Path, p: &Places) -> String {
+    let Places { nt, own, users, real, wait } = p;
+    let exe = exe.display();
+    let ping = |seconds: u32| format!("ping -n {} 127.0.0.1 >nul", seconds + 1);
+    let (first, again, pause) = (ping(wait.0), ping(wait.1), ping(wait.1.min(2)));
+    let ours = "findstr /i /l /c:\"nova-shell.exe\" >nul";
     let classes: String = FOLDERS
         .iter()
         .map(|c| {
             format!(
-                "reg delete \"%ME%\\Software\\Classes\\{c}\\shell\\open\" /f >nul 2>&1\r\n\
-                 reg query \"%OWN%\\Before\\{c}\" >nul 2>&1 && reg copy \"%OWN%\\Before\\{c}\" \"%ME%\\Software\\Classes\\{c}\\shell\\open\" /s /f >nul 2>&1\r\n"
+                "reg delete \"%~1\\Software\\Classes\\{c}\\shell\\open\" /f >nul 2>&1\r\n\
+                 reg query \"%~1\\{OWN}\\Before\\{c}\" >nul 2>&1 && reg copy \"%~1\\{OWN}\\Before\\{c}\" \"%~1\\Software\\Classes\\{c}\\shell\\open\" /s /f >nul 2>&1\r\n"
             )
         })
         .collect();
-    format!(
-        "@echo off\r\n\
-         rem Smooth Desktop, permanent mode: this brings Windows Explorer and its Task Manager back.\r\n\
-         rem Run it from anywhere, also from a command prompt. It changes the registry only.\r\n\
-         setlocal\r\n\
-         set \"PATH=%SystemRoot%\\System32;%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\"\r\n\
-         {look}\
-         fltmc >nul 2>&1 || (\r\n\
+    let rights = if *real {
+        "if not defined AUTO fltmc >nul 2>&1 || (\r\n\
          \x20 echo An administrator is needed. Please confirm.\r\n\
          \x20 powershell -NoProfile -Command \"Start-Process -FilePath '%~f0' -Verb RunAs\"\r\n\
          \x20 exit /b\r\n\
-         )\r\n\
-         set \"NT=HKLM\\{NT}\"\r\n\
-         set \"ME=HKU\\{sid}\"\r\n\
-         set \"OWN=HKU\\{sid}\\{OWN}\"\r\n\
+         )\r\n"
+    } else {
+        ""
+    };
+    let (restart, sign_out, explorer) = if *real {
+        (
+            "shutdown /r /t 15 /c \"Nova Desktop did not start. Windows restarts with its own desktop.\"",
+            "logoff %DEAD% >nul 2>&1",
+            "taskkill /f /im nova-shell.exe >nul 2>&1\r\n\
+             taskkill /f /im ShellAppRuntime.exe >nul 2>&1\r\n\
+             taskkill /f /im nova-desktop.exe >nul 2>&1\r\n\
+             start \"\" \"%SystemRoot%\\explorer.exe\"\r\n",
+        )
+    } else {
+        ("echo restart", "echo sign out", "echo explorer\r\n")
+    };
+    format!(
+        "@echo off\r\n\
+         rem Nova Desktop, permanent mode: this brings Windows Explorer back.\r\n\
+         rem Run it from anywhere, also from a command prompt. It changes the registry only, and there only what is ours.\r\n\
+         setlocal\r\n\
+         set \"PATH=%SystemRoot%\\System32;%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\"\r\n\
+         set \"NT={nt}\"\r\n\
+         set \"WL={WINLOGON}\"\r\n\
+         set AUTO=\r\n\
+         if /i not \"%~1\"==\"/look\" goto undo\r\n\
+         set AUTO=1\r\n\
+         rem Is the file gone, broken or kept from running? It is asked three times.\r\n\
+         for /l %%i in (1,1,3) do (\"{exe}\" --version >nul 2>&1 && goto runs) & {pause}\r\n\
+         goto undo\r\n\
          \r\n\
-         rem 1. Explorer and the Task Manager can be started again\r\n\
-         reg delete \"%NT%\\Image File Execution Options\\explorer.exe\" /v Debugger /f >nul 2>&1\r\n\
-         reg delete \"%NT%\\Image File Execution Options\\taskmgr.exe\" /v Debugger /f >nul 2>&1\r\n\
+         :runs\r\n\
+         rem It works. Has everybody a desktop? Only if somebody has none for a whole minute is anything done.\r\n\
+         {first}\r\n\
+         for /l %%i in (1,1,6) do (call :dead & if not defined DEAD exit /b) & {again}\r\n\
+         call :users\r\n\
+         if defined OTHERS exit /b\r\n\
+         if not defined USERS exit /b\r\n\
          \r\n\
-         rem 2. Windows starts Explorer again\r\n\
-         reg add \"%NT%\\IniFileMapping\\system.ini\\boot\" /v Shell /t REG_SZ /d \"{EVERYONE}\" /f >nul\r\n\
-         reg delete \"%ME%\\{WINLOGON}\" /v Shell /f >nul 2>&1\r\n\
-         reg add \"%NT%\\Winlogon\" /v Shell /t REG_SZ /d explorer.exe /f >nul\r\n\
+         :undo\r\n\
+         {rights}\
+         set OURS=\r\n\
+         reg query \"%NT%\\Image File Execution Options\\explorer.exe\" /v Debugger 2>nul | {ours} && set OURS=1\r\n\
+         call :users\r\n\
+         if defined USERS set OURS=1\r\n\
+         if defined AUTO if not defined OURS exit /b\r\n\
          \r\n\
-         rem 3. Folders open as they did before\r\n\
-         reg query \"%OWN%\" /v Program >nul 2>&1 || goto explorer\r\n\
-         {classes}\
-         reg delete \"%OWN%\" /f >nul 2>&1\r\n\
+         rem 1. Explorer can be started again, and the Task Manager, where an earlier version stood in for it\r\n\
+         reg query \"%NT%\\Image File Execution Options\\explorer.exe\" /v Debugger 2>nul | {ours} && reg delete \"%NT%\\Image File Execution Options\\explorer.exe\" /v Debugger /f >nul 2>&1\r\n\
+         reg query \"%NT%\\Image File Execution Options\\taskmgr.exe\" /v Debugger 2>nul | findstr /i /l /c:\"nova-shell.exe\" /c:\"--nova-taskmgr\" >nul && reg delete \"%NT%\\Image File Execution Options\\taskmgr.exe\" /v Debugger /f >nul 2>&1\r\n\
+         \r\n\
+         rem 2. Windows starts Explorer again, and folders open as they did before\r\n\
+         for /f \"delims=\" %%K in ('reg query \"{users}\" 2^>nul') do reg query \"%%K\\%WL%\" /v Shell 2>nul | {ours} && call :user \"%%K\"\r\n\
+         set KEEP=\r\n\
+         if defined OTHERS set KEEP=1\r\n\
+         reg query \"%NT%\\Image File Execution Options\\explorer.exe\" /v Debugger >nul 2>&1 && set KEEP=1\r\n\
+         reg query \"{own}\" /v Mapping 2>nul | findstr /i /l /c:\"USR:\" >nul && set KEEP=1\r\n\
+         if not defined KEEP reg add \"%NT%\\IniFileMapping\\system.ini\\boot\" /v Shell /t REG_SZ /d \"{EVERYONE}\" /f >nul\r\n\
+         reg query \"%NT%\\Winlogon\" /v Shell 2>nul | findstr /i /r /c:\"nova-shell.exe\" /c:\"REG_SZ *$\" >nul && reg delete \"%NT%\\Winlogon\" /v Shell /f >nul 2>&1\r\n\
+         reg query \"%NT%\\Winlogon\" /v Shell >nul 2>&1 || reg add \"%NT%\\Winlogon\" /v Shell /t REG_SZ /d explorer.exe /f >nul\r\n\
+         reg delete \"{own}\" /f >nul 2>&1\r\n\
+         \r\n\
+         rem 3. Only now\r\n\
+         if not defined AUTO goto explorer\r\n\
+         rem Nobody whose desktop works loses anything: only if there is one user, and that one sees nothing, Windows restarts.\r\n\
+         {again}\r\n\
+         call :dead\r\n\
+         if not defined DEAD exit /b\r\n\
+         if defined OTHERS exit /b\r\n\
+         if \"%COUNT%\"==\"1\" ({restart}) else ({sign_out})\r\n\
+         exit /b\r\n\
          \r\n\
          :explorer\r\n\
-         rem 4. Only now\r\n\
-         if defined AUTO (\r\n\
-         \x20 shutdown /r /t 8 /c \"Smooth Desktop did not start. Windows restarts with its own desktop.\"\r\n\
-         \x20 exit /b\r\n\
-         )\r\n\
-         taskkill /f /im smooth-shell.exe >nul 2>&1\r\n\
-         taskkill /f /im ShellAppRuntime.exe >nul 2>&1\r\n\
-         taskkill /f /im smooth-desktop.exe >nul 2>&1\r\n\
-         start \"\" \"%SystemRoot%\\explorer.exe\"\r\n\
-         echo Windows Explorer is back. It is best to sign out once.\r\n"
+         {explorer}\
+         echo Windows Explorer is back. It is best to sign out once.\r\n\
+         exit /b\r\n\
+         \r\n\
+         rem DEAD: a session of a user without any desktop. COUNT: how many sessions there are.\r\n\
+         :dead\r\n\
+         set DEAD=\r\n\
+         set COUNT=0\r\n\
+         for /f \"tokens=4 delims=,\" %%s in ('tasklist /nh /fo csv /fi \"imagename eq sihost.exe\" 2^>nul') do echo %%~s| findstr /r \"^[0-9][0-9]*$\" >nul && call :session %%~s\r\n\
+         exit /b\r\n\
+         :session\r\n\
+         set /a COUNT+=1\r\n\
+         tasklist /nh /fi \"session eq %1\" 2>nul | findstr /i /b \"nova-shell.exe explorer.exe userinit.exe\" >nul || set DEAD=%1\r\n\
+         exit /b\r\n\
+         \r\n\
+         rem USERS: somebody has chosen us. OTHERS: somebody has chosen another shell.\r\n\
+         :users\r\n\
+         set USERS=\r\n\
+         set OTHERS=\r\n\
+         for /f \"delims=\" %%K in ('reg query \"{users}\" 2^>nul') do reg query \"%%K\\%WL%\" /v Shell >nul 2>&1 && call :choice \"%%K\"\r\n\
+         exit /b\r\n\
+         :choice\r\n\
+         reg query \"%~1\\%WL%\" /v Shell 2>nul | {ours} && (set USERS=1& exit /b)\r\n\
+         reg query \"%~1\\%WL%\" /v Shell 2>nul | findstr /i /r /c:\" explorer.exe *$\" >nul || set OTHERS=1\r\n\
+         exit /b\r\n\
+         \r\n\
+         :user\r\n\
+         reg delete \"%~1\\%WL%\" /v Shell /f >nul 2>&1\r\n\
+         reg query \"%~1\\{OWN}\" /v Program >nul 2>&1 || exit /b\r\n\
+         {classes}\
+         reg delete \"%~1\\{OWN}\" /f >nul 2>&1\r\n\
+         exit /b\r\n"
     )
 }
 /// Written so that only an administrator can change it: it is run with their rights.
@@ -331,15 +447,26 @@ pub enum Outcome {
     Account = 3,
     /// The question of Windows was answered with no.
     Refused = 4,
+    /// It is already set up for another user here.
+    Taken = 5,
+    /// This Windows lacks the part that shows Settings and the apps of the Store without Explorer.
+    Old = 6,
+}
+impl From<u32> for Outcome {
+    fn from(code: u32) -> Self {
+        [Self::Done, Self::Other, Self::Account, Self::Refused, Self::Taken, Self::Old].into_iter().find(|o| *o as u32 == code).unwrap_or(Self::Failed)
+    }
 }
 impl Outcome {
     pub fn text(self) -> &'static str {
         match self {
             Outcome::Done => "",
             Outcome::Failed => tr("Windows did not allow all of the changes, so all of them were taken back."),
-            Outcome::Other => tr("Another program already stands in for Explorer or Task Manager. Nothing was changed."),
+            Outcome::Other => tr("Another program already stands in for Explorer. Nothing was changed."),
             Outcome::Account => tr("This needs an account that is itself an administrator. Nothing was changed."),
             Outcome::Refused => tr("Nothing was changed."),
+            Outcome::Taken => tr("Nova Desktop is already the desktop of another user of this computer. Nothing was changed."),
+            Outcome::Old => tr("This version of Windows cannot do without Explorer yet: Settings and Store apps would not open. Update Windows first. Nothing was changed."),
         }
     }
 }
@@ -349,7 +476,13 @@ pub fn turn_on(sid: &str) -> Outcome {
     if !winrust_common::proc::elevated() || user().as_deref() != Some(sid) {
         return Outcome::Account;
     }
+    if !system("ShellAppRuntime.exe").is_file() {
+        return Outcome::Old;
+    }
     let r = Reg::real();
+    if someone_else(&r, sid) {
+        return Outcome::Taken;
+    }
     match free(&r).and_then(|()| set_up(&r, sid)) {
         Ok(()) => {
             log_install("Permanent mode configured.");
@@ -364,7 +497,14 @@ Rollback completed: {restored}", e.message()));
         }
     }
 }
+/// The places of the whole computer are there once, so one user can have them.
+fn someone_else(r: &Reg, sid: &str) -> bool {
+    let user = util::reg_text(r.machine.0, &r.own(), "User");
+    let there = |u: &str| !util::reg_keys(r.machine.0, &format!(r"{}{NT}\ProfileList", r.machine.1)).iter().all(|k| k != u);
+    r.debugger("explorer.exe").is_some_and(|l| named(&l)) && user.is_some_and(|u| u != sid && there(&u))
+}
 fn set_up(r: &Reg, sid: &str) -> Result<()> {
+    stage("Remember the user", util::reg_set_text(r.machine.0, &r.own(), "User", sid))?;
     let (me, to) = (std::env::current_exe()?, wrapper());
     std::fs::create_dir_all(to.parent().unwrap_or(&to)).map_err(wrong)?;
     stage("Copy shell executable", install::put(&me, &to))?;
@@ -376,14 +516,14 @@ fn set_up(r: &Reg, sid: &str) -> Result<()> {
     if !(0..3).all(fine) {
         return Err(wrong("the copy does not start"));
     }
-    let text = script(sid, &to);
+    let text = script(&to, &Places::real());
     let kept = install::protected("rollback.bat");
     stage("Protect rollback script", guard_file(&kept, &text))?;
     stage("Register rollback task", task::add_high(ROLLBACK, &to.to_string_lossy(), OFF))?;
     let cmd = system("cmd.exe");
     stage("Register sign-in recovery task", task::add_system(RESCUE, &cmd.to_string_lossy(), &rescue(&kept)))?;
-    // The helper creates the Task Manager entry as a volatile key. Stop it before
-    // removing that key so it cannot recreate it in the middle of the migration.
+    // The helper of an earlier version may stand in for the Task Manager. Stop it before
+    // that is taken back, so that it cannot do it again.
     install::keys_end();
     let autostart = install::autostart() || util::reg_u32(r.user.0, &r.mine(OWN), "Autostart") == Some(1);
     let setup = take(r, &to, &me, autostart);
@@ -398,25 +538,6 @@ fn set_up(r: &Reg, sid: &str) -> Result<()> {
 fn rescue(script: &Path) -> String {
     let s = script.display();
     format!("/d /s /c \"\"{s}\" /look\"")
-}
-/// The part of the script for that. If our file is gone, broken or kept from running (it is asked three times), or if a
-/// while after the sign-in neither we nor Explorer run, it goes on and brings Explorer back. Without it such a user would
-/// see nothing, not even a Task Manager.
-fn look(exe: &Path, seconds: u32) -> String {
-    let exe = exe.display();
-    format!(
-        "set AUTO=\r\n\
-         if /i not \"%~1\"==\"/look\" goto undo\r\n\
-         set AUTO=1\r\n\
-         for /l %%i in (1,1,3) do (\"{exe}\" --version >nul 2>&1 && goto runs) & ping -n 3 127.0.0.1 >nul\r\n\
-         goto undo\r\n\
-         :runs\r\n\
-         ping -n {seconds} 127.0.0.1 >nul\r\n\
-         tasklist /nh | findstr /i /b \"smooth-shell.exe explorer.exe\" >nul && exit /b\r\n\
-         rem nobody is signed in any more\r\n\
-         tasklist /nh | findstr /i /b \"sihost.exe\" >nul || exit /b\r\n\
-         :undo\r\n"
-    )
 }
 /// With the rights of an administrator: everything as it was before.
 pub fn turn_off() -> Outcome {
@@ -440,7 +561,7 @@ fn undo(r: &Reg) -> bool {
 pub fn clean() {
     if !taken() {
         let _ = task::remove(ROLLBACK);
-        for f in ["smooth-shell.exe", "smooth-shell.old.exe", "rollback.bat"] {
+        for f in ["nova-shell.exe", "nova-shell.old.exe", "rollback.bat", INSTALL_LOG] {
             let _ = std::fs::remove_file(install::protected(f));
         }
     }
@@ -449,11 +570,11 @@ pub fn clean() {
 /// Asks Windows for the permission and has it done. Waits for the answer.
 pub fn ask(on: bool) -> Outcome {
     let line = if on { format!("{ON} {}", user().unwrap_or_default()) } else { OFF.to_string() };
-    match elevated(&line) {
-        Ok(0) => Outcome::Done,
-        Ok(2) => Outcome::Other,
-        Ok(3) => Outcome::Account,
-        Ok(_) => Outcome::Failed,
+    ask_with(&line)
+}
+pub fn ask_with(line: &str) -> Outcome {
+    match elevated(line) {
+        Ok(code) => Outcome::from(code),
         Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Outcome::Refused,
         Err(_) => Outcome::Failed,
     }
@@ -504,7 +625,7 @@ mod tests {
     impl Small {
         /// A registry like that of a new Windows, in a corner of the real one.
         fn new(name: &str) -> Self {
-            let root = format!(r"Software\SmoothTest-{name}-{}", std::process::id());
+            let root = format!(r"Software\NovaTest-{name}-{}", std::process::id());
             let r = Reg { machine: (HKEY_CURRENT_USER, format!(r"{root}\Machine\")), user: (HKEY_CURRENT_USER, format!(r"{root}\User\")) };
             util::reg_set_text(HKEY_CURRENT_USER, &r.ini(), "Shell", EVERYONE).unwrap();
             util::reg_set_text(HKEY_CURRENT_USER, &r.shell_of_all(), "Shell", "explorer.exe").unwrap();
@@ -531,7 +652,7 @@ mod tests {
         }
     }
     fn files() -> (PathBuf, PathBuf) {
-        (r"C:\Program Files\Smooth\smooth-shell.exe".into(), r"C:\Some folder\smooth-desktop.exe".into())
+        (r"C:\Program Files\Nova Desktop\nova-shell.exe".into(), r"C:\Some folder\nova-desktop.exe".into())
     }
 
     #[test]
@@ -547,11 +668,11 @@ mod tests {
         free(r).unwrap();
         take(r, &w, &p, true).unwrap();
         assert!(left(r));
-        assert_eq!(r.debugger("explorer.exe").as_deref(), Some(r#""C:\Program Files\Smooth\smooth-shell.exe" --intercept-explorer"#));
-        assert_eq!(r.debugger("taskmgr.exe").as_deref(), Some(r#""C:\Program Files\Smooth\smooth-shell.exe" --taskmgr"#));
-        assert_eq!(r.shell().as_deref(), Some(r#""C:\Program Files\Smooth\smooth-shell.exe""#));
+        assert_eq!(r.debugger("explorer.exe").as_deref(), Some(r#""C:\Program Files\Nova Desktop\nova-shell.exe" --intercept-explorer"#));
+        assert_eq!(r.debugger("taskmgr.exe"), None, "the Task Manager is not touched");
+        assert_eq!(r.shell().as_deref(), Some(r#""C:\Program Files\Nova Desktop\nova-shell.exe""#));
         assert_eq!(util::reg_text(HKEY_CURRENT_USER, &r.shell_of_all(), "Shell").as_deref(), Some("explorer.exe"), "other users keep theirs");
-        assert_eq!(util::reg_text(HKEY_CURRENT_USER, &other, "").as_deref(), Some(r#""C:\Some folder\smooth-desktop.exe" --files "%1""#));
+        assert_eq!(util::reg_text(HKEY_CURRENT_USER, &other, "").as_deref(), Some(r#""C:\Some folder\nova-desktop.exe" --nova-files "%1""#));
         // Twice is as good as once: what was there before is not forgotten for it.
         free(r).unwrap();
         take(r, &w, &p, true).unwrap();
@@ -569,6 +690,8 @@ mod tests {
         let r = &s.0;
         let before = s.all();
         let (w, _) = files();
+        util::reg_set_text(HKEY_CURRENT_USER, &r.own(), "Mapping", EVERYONE).unwrap();
+        let before = [before, s.all()].concat().into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
         // Only the first steps were done.
         util::reg_set_text(HKEY_CURRENT_USER, &r.options("explorer.exe"), "Debugger", &format!("\"{}\" {INTERCEPT}", w.display())).unwrap();
         assert!(left(r));
@@ -587,7 +710,6 @@ mod tests {
         let s = Small::new("others");
         let r = &s.0;
         for (key, name, value) in [
-            (r.options("taskmgr.exe"), "Debugger", r#""C:\Tools\procexp64.exe""#),
             (r.options("explorer.exe"), "Debugger", "x.exe"),
             (r.mine(WINLOGON), "Shell", "cairo.exe"),
             (r.shell_of_all(), "Shell", "kiosk.exe"),
@@ -604,48 +726,179 @@ mod tests {
                 None => util::reg_delete(HKEY_CURRENT_USER, &key, name),
             }
         }
-        // Ours from the ordinary mode is no obstacle.
-        util::reg_set_text(HKEY_CURRENT_USER, &r.options("taskmgr.exe"), "Debugger", r#""C:\Program Files\Smooth\smooth-keys.exe" --taskmgr"#).unwrap();
+    }
+    /// Versions before this one stood in for it.
+    #[test]
+    fn the_task_manager_is_given_back() {
+        let s = Small::new("taskmgr");
+        let r = &s.0;
+        let set = |line: &str| util::reg_set_text(HKEY_CURRENT_USER, &r.options("taskmgr.exe"), "Debugger", line).unwrap();
+        let before = s.all();
+        let (w, p) = files();
+        let shell = r#""C:\Program Files\Nova Desktop\nova-shell.exe" --nova-taskmgr"#;
+        for old in [shell, r#""C:\Program Files\Nova Desktop\nova-keys.exe" --nova-taskmgr"#] {
+            set(old);
+            free_taskmgr(r);
+            assert_eq!(s.all(), before, "{old}");
+            set(old);
+            free(r).unwrap();
+            take(r, &w, &p, false).unwrap();
+            assert_eq!(r.debugger("taskmgr.exe"), None, "{old}");
+            set(old);
+            give(r).unwrap();
+            forget(r);
+            assert_eq!(s.all(), before, "{old}");
+        }
+        set(shell);
+        assert!(left(r));
+        // What another program has put there stays, and is no obstacle.
+        for other in [r#""C:\Tools\procexp64.exe""#, r#""C:\Tools\other.exe" --nova-taskmgr /x"#, r#""C:\Program Files\Smooth\smooth-keys.exe" --taskmgr"#] {
+            set(other);
+            let there = s.all();
+            free(r).unwrap();
+            take(r, &w, &p, false).unwrap();
+            assert_eq!(r.debugger("taskmgr.exe").as_deref(), Some(other));
+            give(r).unwrap();
+            forget(r);
+            assert_eq!(s.all(), there, "{other}");
+        }
+    }
+    /// Smooth Desktop, where Nova comes from, takes the same places in the same way.
+    #[test]
+    fn smooth_stays_the_shell() {
+        let s = Small::new("smooth");
+        let r = &s.0;
+        let exe = r#""C:\Program Files\Smooth\smooth-shell.exe""#;
+        for (key, name, value) in [
+            (r.options("explorer.exe"), "Debugger", format!("{exe} --intercept-explorer")),
+            (r.options("taskmgr.exe"), "Debugger", format!("{exe} --taskmgr")),
+            (r.mine(WINLOGON), "Shell", exe.to_string()),
+            (r.ini(), "Shell", EACH.to_string()),
+            (format!(r"{}\command", r.folder("Folder")), "", r#""C:\Apps\smooth-desktop.exe" --files "%1""#.to_string()),
+        ] {
+            util::reg_set_text(HKEY_CURRENT_USER, &key, name, &value).unwrap();
+        }
+        assert_eq!(crate::parts::ours(HKEY_CURRENT_USER, &r.folder("Folder")), Some(false));
+        // Chosen by this user, and then by another one: only the places of the whole computer tell of it.
+        for this_user in [true, false] {
+            if !this_user {
+                util::reg_delete(HKEY_CURRENT_USER, &r.mine(WINLOGON), "Shell");
+            }
+            let there = s.all();
+            assert!(!left(r) && free(r).is_err());
+            give(r).unwrap();
+            assert_eq!(s.all(), there);
+        }
+    }
+    /// Another shell had the same mapping before: it keeps it.
+    #[test]
+    fn the_mapping_of_another_shell_stays() {
+        let s = Small::new("mapping");
+        let r = &s.0;
+        util::reg_set_text(HKEY_CURRENT_USER, &r.ini(), "Shell", EACH).unwrap();
+        assert!(!left(r), "it is not ours");
+        let before = s.all();
+        let (w, p) = files();
         free(r).unwrap();
+        take(r, &w, &p, false).unwrap();
+        give(r).unwrap();
+        forget(r);
+        assert_eq!(s.all(), before);
     }
     #[test]
-    fn the_script_goes_in_the_right_order() {
-        let t = script("S-1-5-21-1-2-3-1001", &files().0);
-        let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s}\n{t}"));
-        let steps = [
-            at(r#"Options\explorer.exe" /v Debugger"#),
-            at(r#"Options\taskmgr.exe" /v Debugger"#),
-            at(r#"boot" /v Shell /t REG_SZ /d "SYS:Microsoft"#),
-            at(r#"%ME%\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f"#),
-            at(r#"%NT%\Winlogon" /v Shell /t REG_SZ /d explorer.exe"#),
-            at(r"%ME%\Software\Classes\Folder\shell\open"),
-            at(r#"start "" "%SystemRoot%\explorer.exe""#),
-        ];
-        assert!(steps.is_sorted(), "{steps:?}");
-        assert!(t.contains(r"HKU\S-1-5-21-1-2-3-1001") && t.lines().all(|l| !l.contains('\n')) && t.is_ascii());
+    fn one_user_can_have_it() {
+        let s = Small::new("users");
+        let r = &s.0;
+        let set = |k: &str, n: &str, v: &str| util::reg_set_text(HKEY_CURRENT_USER, k, n, v).unwrap();
+        set(&r.own(), "User", "S-1-5-21-1");
+        assert!(!someone_else(r, "S-1-5-21-2"), "nothing is set up");
+        set(&r.options("explorer.exe"), "Debugger", "\"C:\\Program Files\\Nova Desktop\\nova-shell.exe\" --intercept-explorer");
+        assert!(!someone_else(r, "S-1-5-21-2"), "an account that is gone");
+        set(&format!(r"{}{NT}\ProfileList\S-1-5-21-1", r.machine.1), "ProfileImagePath", "x");
+        assert!(someone_else(r, "S-1-5-21-2") && !someone_else(r, "S-1-5-21-1"));
     }
-    #[test]
-    fn windows_looks_after_a_broken_file() {
-        let d = std::env::temp_dir().join(format!("smooth rescue {}", std::process::id()));
+
+    /// Runs the script itself on a small registry. What it printed.
+    fn run_script(s: &Small, exe: &Path, look: bool) -> String {
+        let d = std::env::temp_dir().join(format!("nova rescue {} {}", std::process::id(), s.1.rsplit('\\').next().unwrap()));
         std::fs::create_dir_all(&d).unwrap();
-        let (bat, told) = (d.join("roll back.bat"), d.join("told"));
-        let run = |exe: &Path| {
-            std::fs::write(&bat, format!("@echo off\r\n{}(echo %AUTO%)> \"{}\"\r\n", look(exe, 2), told.display())).unwrap();
-            Command::new(system("cmd.exe")).raw_arg(rescue(&bat)).creation_flags(CREATE_NO_WINDOW.0).status().unwrap();
-            let it = std::fs::read_to_string(&told).ok();
-            let _ = std::fs::remove_file(&told);
-            it
-        };
-        let broken = d.join("broken file.exe");
-        std::fs::write(&broken, "no program").unwrap();
-        let (fine, gone, bad) = (run(&system("curl.exe")), run(&d.join("not there.exe")), run(&broken));
+        let bat = d.join("roll back.bat");
+        let places = Places { nt: format!(r"HKCU\{}{NT}", s.0.machine.1), own: format!(r"HKCU\{}", s.0.own()), users: format!(r"HKCU\{}\Users", s.1), real: false, wait: (0, 0) };
+        std::fs::write(&bat, script(exe, &places)).unwrap();
+        let mut c = Command::new(system("cmd.exe"));
+        if look { c.raw_arg(rescue(&bat)); } else { c.raw_arg(format!("/d /s /c \"\"{}\"\"", bat.display())); }
+        let out = c.creation_flags(CREATE_NO_WINDOW.0).output().unwrap();
         let _ = std::fs::remove_dir_all(&d);
-        assert_eq!(fine, None, "a program that works is left alone");
-        assert_eq!((gone.as_deref().map(str::trim), bad.as_deref().map(str::trim)), (Some("1"), Some("1")));
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    }
+    /// The user is one of those the script finds.
+    fn small(name: &str) -> Small {
+        let mut s = Small::new(name);
+        s.0.user.1 = format!(r"{}\Users\S-1-5-21-7\", s.1);
+        util::reg_set_text(HKEY_CURRENT_USER, &s.0.mine("Software"), "Kept", "x").unwrap();
+        s
+    }
+    #[test]
+    fn the_script_undoes_all_of_it_and_nothing_else() {
+        let s = small("script");
+        let r = &s.0;
+        util::reg_set_text(HKEY_CURRENT_USER, &format!(r"{}\command", r.folder("Folder")), "", "other.exe \"%1\"").unwrap();
+        let before = s.all();
+        let (w, p) = files();
+        for look in [false, true] {
+            util::reg_set_text(HKEY_CURRENT_USER, &r.own(), "User", "S-1-5-21-7").unwrap();
+            take(r, &w, &p, true).unwrap();
+            assert!(left(r));
+            // Our file is not there, so the task of Windows does the same as the user by hand.
+            let said = run_script(&s, &w, look);
+            assert!(!left(r), "{said}");
+            let now: Vec<String> = s.all().into_iter().filter(|l| !l.contains("(Default)")).collect();
+            assert_eq!(now, before, "{said}");
+            // The one who runs these tests has a desktop, so nothing is restarted.
+            assert_eq!((said.contains("explorer"), said.contains("restart")), (!look, false), "{said}");
+            // Once more, as at every sign-in from now on: nothing to do, and no restart.
+            let again = run_script(&s, &w, true);
+            assert!(again.trim().is_empty() && s.all().len() >= before.len(), "{again}");
+        }
+    }
+    /// Smooth Desktop, or any other shell, may have come after us, with our task still there.
+    #[test]
+    fn the_script_leaves_other_shells_alone() {
+        let s = small("script-other");
+        let r = &s.0;
+        let exe = r#""C:\Program Files\Smooth\smooth-shell.exe""#;
+        for (key, name, value) in [
+            (r.options("explorer.exe"), "Debugger", format!("{exe} --intercept-explorer")),
+            (r.mine(WINLOGON), "Shell", exe.to_string()),
+            (r.ini(), "Shell", EACH.to_string()),
+        ] {
+            util::reg_set_text(HKEY_CURRENT_USER, &key, name, &value).unwrap();
+        }
+        let before = s.all();
+        for look in [false, true] {
+            let said = run_script(&s, &files().0, look);
+            assert_eq!(s.all(), before, "{said}");
+        }
+        // And the other user's shell stays when ours goes.
+        util::reg_set_text(HKEY_CURRENT_USER, &r.options("explorer.exe"), "Debugger", "\"C:\\Program Files\\Nova Desktop\\nova-shell.exe\" --intercept-explorer").unwrap();
+        let said = run_script(&s, &files().0, true);
+        assert_eq!((r.debugger("explorer.exe"), r.shell().as_deref(), r.mapped().as_deref()), (None, Some(exe), Some(EACH)), "{said}");
+    }
+    #[test]
+    fn a_file_that_works_is_left_alone() {
+        let s = small("script-fine");
+        let r = &s.0;
+        let (w, p) = files();
+        take(r, &w, &p, true).unwrap();
+        let before = s.all();
+        let said = run_script(&s, &system("curl.exe"), true);
+        assert_eq!(s.all(), before, "{said}");
+        let t = script(&w, &Places::real());
+        assert!(t.is_ascii() && t.lines().all(|l| !l.contains('\n')) && t.contains("HKLM\\SOFTWARE\\Microsoft\\Windows NT") && t.contains("reg query \"HKU\""));
     }
     #[test]
     fn who_we_are() {
         assert!(user().is_some_and(|s| s.starts_with("S-1-5-")));
-        assert!(!named(r"C:\Program Files\Smooth\smooth-keys.exe") && named(r#""C:\Program Files\Smooth\Smooth-Shell.exe" --x"#));
+        assert!(!named(r"C:\Program Files\Nova Desktop\nova-keys.exe") && named(r#""C:\Program Files\Nova Desktop\Nova-Shell.exe" --x"#));
     }
 }

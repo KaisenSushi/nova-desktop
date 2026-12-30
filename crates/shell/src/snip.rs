@@ -21,10 +21,12 @@ use smooth_core::{
     rect,
 };
 
-const W: f32 = 368.;
+const W: f32 = 543.;
 const H: f32 = 76.;
+/// The toolbar with nothing, and with each button, under the pointer.
+const ROWS: u32 = 4;
 pub fn draw(p: &Painter, c: &Palette, back: Option<&Bitmap>, y: f32, hover: i32) {
-    let a = rect(10., y + 10., 348., 56.);
+    let a = rect(10., y + 10., 523., 56.);
     for i in 1..=8 {
         let d = i as f32;
         p.fill(rect(a.x - d, a.y + 2. - d, a.w + 2. * d, a.h + 2. * d), 22. + d, rgb(0).alpha(0.026));
@@ -32,19 +34,13 @@ pub fn draw(p: &Painter, c: &Palette, back: Option<&Bitmap>, y: f32, hover: i32)
     if let Some(b) = back {
         p.image(b, a, 22., 1.);
     }
-    let alpha = if back.is_none() {
-        0.94
-    } else if c.dark {
-        0.66
-    } else {
-        0.78
-    };
-    p.fill_gradient(a, 22., &[(0., c.tint.0.alpha(alpha)), (1., c.tint.1.alpha(alpha + 0.04))], false);
+    p.fill(a, 22., c.solid.alpha(if back.is_none() { 1. } else { 0.86 }));
     p.stroke(a.inset(0.5, 0.5), 21.5, 1., c.text.alpha(0.17));
-    let area = rect(18., y + 18., 154., 40.);
+    let area = rect(18., y + 18., 214., 40.);
     let gap = 5.;
     let full = rect(area.right() + gap, area.y, 128., area.h);
-    let close = rect(full.right() + gap, area.y, 40., area.h);
+    let sketch = rect(full.right() + gap, area.y, 110., area.h);
+    let close = rect(sketch.right() + gap, area.y, 40., area.h);
     // Match the five-unit space on either side of the close separator.
     let selected = rect(area.x + 3., area.y + 3., area.w - 3., area.h - 6.);
     p.fill(selected, 12., c.accent.alpha(0.23));
@@ -52,14 +48,17 @@ pub fn draw(p: &Painter, c: &Palette, back: Option<&Bitmap>, y: f32, hover: i32)
     if hover == 1 {
         p.fill(rect(full.x, full.y + 3., full.w - 3., full.h - 6.), 12., c.glow);
     }
+    if hover == 3 {
+        p.fill(rect(sketch.x, sketch.y + 3., sketch.w - 3., sketch.h - 6.), 12., c.glow);
+    }
     if hover == 2 {
         p.fill(close.inset(3., 3.), 12., c.glow);
     }
-    for (r, icon, label, ink) in [(area, '\u{E8C6}', tr("Drag to capture"), c.accent), (full, g::SCREEN, tr("Full screen"), c.text)] {
+    for (r, icon, label, ink) in [(area, '\u{E8C6}', tr("Drag, or click a window"), c.accent), (full, g::SCREEN, tr("Full screen"), c.text), (sketch, g::EDIT, tr("Sketch"), c.text)] {
         p.icon_mid(icon, rect(r.x + 11., r.y, 19., r.h), 15., ink);
         p.text(label, rect(r.x + 34., r.y, r.w - 42., r.h), Ui::style(13., 600, c.text, Align::Center));
     }
-    p.fill(rect(full.right() + (gap - 1.) / 2., y + 28., 1., 20.), 0.5, c.line);
+    p.fill(rect(sketch.right() + (gap - 1.) / 2., y + 28., 1., 20.), 0.5, c.line);
     p.cross(close.cx(), close.cy(), 4.7, 1.35, c.text);
 }
 struct Toolbar {
@@ -69,15 +68,21 @@ struct Toolbar {
     h: i32,
     k: f32,
     atlas: Vec<u8>,
+    /// Of the line around what is taken, as GDI wants it.
+    line: u32,
+    /// The windows, from the top, in pixels of the screens.
+    windows: Vec<RECT>,
 }
 impl Toolbar {
     fn hit(&self, x: i32, y: i32) -> i32 {
         let (x, y) = (x as f32 / self.k, y as f32 / self.k);
-        if !(10.0..66.0).contains(&y) || !(10.0..358.0).contains(&x) {
+        if !(10.0..66.0).contains(&y) || !(10.0..533.0).contains(&x) {
             -1
-        } else if x >= 307.5 {
+        } else if x >= 482.5 {
             2
-        } else if x >= 174.5 {
+        } else if x >= 367.5 {
+            3
+        } else if x >= 234.5 {
             1
         } else {
             0
@@ -95,19 +100,51 @@ pub fn start(app: &crate::app::App) {
     let top = s.m.y + (14. * k).round() as i32;
     let pad = (10. * k).round() as i32;
     let back = crate::win::panel_background(left + pad, top + pad, w - 2 * pad, h - 2 * pad).map(|p| Bitmap::new(p.w, p.h, p.bgra));
-    let Ok(atlas) = app.gfx.offscreen(w as u32, h as u32 * 3, k, |p| {
-        for i in 0..3 {
+    let Ok(atlas) = app.gfx.offscreen(w as u32, h as u32 * ROWS, k, |p| {
+        for i in 0..ROWS as i32 {
             draw(p, &app.st.pal, back.as_deref(), i as f32 * h as f32 / k, i);
         }
     }) else {
         return;
     };
-    let bar = Toolbar { left, top, w, h, k, atlas };
+    let tools = crate::draw::ready(app);
+    let bar = Toolbar { left, top, w, h, k, atlas, line: { let c = app.st.pal.accent; let b = |v: f32| (v * 255.0) as u32; b(c.r) | b(c.g) << 8 | b(c.b) << 16 }, windows: windows() };
     ACTIVE.store(true, Ordering::Release);
     smooth_platform::util::thread("capture", move || {
-        unsafe { run(bar) }
+        let screen = tools.as_ref().map(|t| t.screen());
+        let sketch = unsafe { run(bar, screen) };
         ACTIVE.store(false, Ordering::Release);
+        if let (Some(t), Some((w, h, px))) = (tools, sketch) {
+            t.open(w, h, px);
+        }
     });
+}
+
+/// What a click can take.
+fn windows() -> Vec<RECT> {
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+        unsafe {
+            let (mut r, mut cloaked) = (RECT::default(), 0u32);
+            let through = GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0;
+            DwmGetWindowAttribute(h, DWMWA_CLOAKED as u32, (&mut cloaked as *mut u32).cast(), 4);
+            if IsWindowVisible(h) != 0 && IsIconic(h) == 0 && cloaked == 0 && !through
+                && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut r as *mut RECT).cast(), size_of::<RECT>() as u32) == 0
+                && r.right - r.left > 40 && r.bottom - r.top > 40 {
+                (*(l as *mut Vec<RECT>)).push(r);
+            }
+        }
+        1
+    }
+    let mut v: Vec<RECT> = vec![];
+    unsafe { EnumWindows(Some(each), &mut v as *mut _ as LPARAM) };
+    v
+}
+/// The part on the screens of the first one under the pointer.
+fn under(all: &[RECT], (x, y): (i32, i32), (w, h): (i32, i32)) -> Option<RECT> {
+    let r = all.iter().find(|r| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y))?;
+    let r = RECT { left: r.left.max(0), top: r.top.max(0), right: r.right.min(w), bottom: r.bottom.min(h) };
+    (r.left < r.right && r.top < r.bottom).then_some(r)
 }
 
 fn selection(a: (i32, i32), b: (i32, i32)) -> RECT {
@@ -153,15 +190,17 @@ fn update_edges(a: RECT, b: RECT, dim: impl Fn(RECT), copy: impl Fn(RECT)) {
     strips(b, &copy);
 }
 
-unsafe fn run(mut bar: Toolbar) {
+/// `sketch`: the screen to draw on. What comes back is a picture of it, if that was chosen.
+unsafe fn run(mut bar: Toolbar, sketch: Option<(i32, i32, i32, i32)>) -> Option<(usize, usize, Vec<u8>)> {
+    let mut out = None;
     unsafe {
         let (x, y, w, h) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
         if w <= 0 || h <= 0 {
-            return;
+            return None;
         }
         let screen = GetDC(null_mut());
         if screen.is_null() {
-            return;
+            return None;
         }
         let mem = CreateCompatibleDC(screen);
         let mut info = BITMAPINFO::default();
@@ -173,7 +212,7 @@ unsafe fn run(mut bar: Toolbar) {
         ReleaseDC(null_mut(), screen);
         if ok {
             let hwnd =
-                CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("STATIC"), w!("Smooth Screenshot"), WS_POPUP | 0x100 /* SS_NOTIFY */, x, y, w, h, null_mut(), null_mut(), null_mut(), null());
+                CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("STATIC"), w!("Nova Screenshot"), WS_POPUP | 0x100 /* SS_NOTIFY */, x, y, w, h, null_mut(), null_mut(), null_mut(), null());
             if !hwnd.is_null() {
                 let (left, top, bw, bh) = (bar.left - x, bar.top - y, bar.w, bar.h);
                 let rise = (12. * bar.k).round() as i32;
@@ -181,11 +220,14 @@ unsafe fn run(mut bar: Toolbar) {
                 let whole = selection((0, 0), (w, h));
                 let mut origin = None;
                 let mut last = RECT::default();
-                let edge = CreateSolidBrush(0x00ffd786);
+                for r in &mut bar.windows {
+                    (r.left, r.top, r.right, r.bottom) = (r.left - x, r.top - y, r.right - x, r.bottom - y);
+                }
+                let edge = CreateSolidBrush(bar.line);
                 let atlas_dc = CreateCompatibleDC(mem);
                 let mut tile = info;
                 tile.bmiHeader.biWidth = bw;
-                tile.bmiHeader.biHeight = -bh * 3;
+                tile.bmiHeader.biHeight = -bh * ROWS as i32;
                 let mut pixels = null_mut();
                 let sheet = CreateDIBSection(mem, &tile, DIB_RGB_COLORS, &mut pixels, null_mut(), 0);
                 let prev = SelectObject(atlas_dc, sheet);
@@ -197,7 +239,7 @@ unsafe fn run(mut bar: Toolbar) {
                     SelectObject(mem, old);
                     DeleteObject(bmp);
                     DeleteDC(mem);
-                    return;
+                    return None;
                 }
                 std::ptr::copy_nonoverlapping(bar.atlas.as_ptr(), pixels.cast(), bar.atlas.len());
                 drop(std::mem::take(&mut bar.atlas));
@@ -205,7 +247,8 @@ unsafe fn run(mut bar: Toolbar) {
                 // Keep the STATIC control's initial erase off screen until the full dimmed frame is ready.
                 SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
                 ShowWindow(hwnd, SW_SHOW);
-                SetForegroundWindow(hwnd);
+                // Windows may refuse the plain way, and without the keyboard it would close again at once.
+                smooth_platform::wins::front(hwnd as isize);
                 SetFocus(hwnd);
                 UpdateWindow(hwnd);
                 let dc = GetDC(hwnd);
@@ -232,22 +275,27 @@ unsafe fn run(mut bar: Toolbar) {
                 let scratch = CreateCompatibleDC(mem);
                 let buffer = CreateCompatibleBitmap(mem, bw, bh + rise);
                 let old_buffer = SelectObject(scratch, buffer);
-                let toolbar = |hover: i32| {
+                let toolbar = |hover: i32, clear: RECT| {
                     let t = (intro.elapsed().as_secs_f32() / 0.19).min(1.0);
                     let dy = rise - (rise as f32 * (1. - t).powi(3)).round() as i32;
                     let (out, x, y) = if old_buffer.is_null() { (dc, left, strip.top) } else { (scratch, 0, 0) };
                     BitBlt(out, x,y,bw,bh+rise,mem,left,strip.top,SRCCOPY);
                     AlphaBlend(out,x,y,bw,bh+rise,dark,0,0,1,1,BLENDFUNCTION { BlendOp:0, BlendFlags:0, SourceConstantAlpha:99, AlphaFormat:0 });
+                    // What would be taken is not dimmed, here neither.
+                    let (l, t0) = (clear.left.max(left), clear.top.max(strip.top));
+                    let (r, b) = (clear.right.min(strip.right), clear.bottom.min(strip.bottom));
+                    if l < r && t0 < b { BitBlt(out, x + l - left, y + t0 - strip.top, r - l, b - t0, mem, l, t0, SRCCOPY); }
                     AlphaBlend(out,x,y+dy,bw,bh,atlas_dc,0,bh*hover,bw,bh,BLENDFUNCTION { BlendOp:0, BlendFlags:0, SourceConstantAlpha:(255.*t) as u8, AlphaFormat:1 });
                     if out != dc { BitBlt(dc,left,strip.top,bw,bh+rise,out,0,0,SRCCOPY); }
                     t < 1.0
                 };
-                let mut animating = true;
+                let (mut animating, mut begun) = (true, false);
                 SetTimer(hwnd, 1, 250, None);
                 let mut msg = MSG::default();
+                let mut drawn = None;
                 let chosen = loop {
                     if animating && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE) == 0 {
-                        animating = toolbar(hover);
+                        animating = toolbar(hover, last);
                         GdiFlush();
                         if windows::Win32::Graphics::Dwm::DwmFlush().is_err() {
                             std::thread::sleep(std::time::Duration::from_millis(6));
@@ -260,6 +308,7 @@ unsafe fn run(mut bar: Toolbar) {
                     match msg.message {
                         WM_TIMER if intro.elapsed().as_secs() < 90 => continue,
                         WM_TIMER | WM_RBUTTONDOWN | WM_CLOSE => break None,
+                        WM_SYSCOMMAND if msg.wParam & 0xFFF0 == SC_CLOSE as usize => break None,
                         WM_KEYDOWN if msg.wParam == VK_ESCAPE as usize => break None,
                         WM_KEYDOWN if msg.wParam == VK_RETURN as usize => break Some(whole),
                         WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP => {
@@ -275,22 +324,34 @@ unsafe fn run(mut bar: Toolbar) {
                             let hit = bar.hit(pos.0 - left, pos.1 - top);
                             if origin.is_none() && msg.message == WM_MOUSEMOVE && hover != hit.max(0) {
                                 hover = hit.max(0);
-                                animating = toolbar(hover);
+                                animating = toolbar(hover, last);
                             }
                             if msg.message == WM_LBUTTONDOWN {
                                 match hit {
                                     2 => break None,
                                     1 => break Some(whole),
+                                    3 => { drawn = sketch; break None }
                                     0 => continue,
                                     _ => {}
                                 }
                                 animating = false;
                                 origin = Some(pos);
                                 SetCapture(hwnd);
-                                dim(strip);
                             }
-                            if let Some(a) = origin {
-                                let r = selection(a, pos);
+                            // Until something is dragged, it is the window under the pointer.
+                            let still = origin.is_none_or(|a| (a.0 - pos.0).abs() + (a.1 - pos.1).abs() < 5);
+                            if origin.is_some() && !still && !begun {
+                                begun = true;
+                                dim(whole);
+                                last = RECT::default();
+                            }
+                            if origin.is_none() && msg.message == WM_LBUTTONUP { continue; }
+                            {
+                                let r = match origin {
+                                    Some(a) if begun => selection(a, pos),
+                                    _ if hit >= 0 => RECT::default(),
+                                    _ => under(&bar.windows, pos, (w, h)).unwrap_or_default(),
+                                };
                                 if msg.message == WM_LBUTTONUP {
                                     break (r.right > r.left && r.bottom > r.top).then_some(r);
                                 }
@@ -332,17 +393,15 @@ unsafe fn run(mut bar: Toolbar) {
                                     GdiFlush();
                                 }
                                 last = r;
+                                if !begun { animating = toolbar(hover, last); }
                             }
                         }
                         WM_PAINT => {
                             ValidateRect(hwnd, null());
                             dim(whole);
-                            if origin.is_none() {
-                                animating = toolbar(hover);
-                            } else {
-                                BitBlt(dc, last.left, last.top, last.right - last.left, last.bottom - last.top, mem, last.left, last.top, SRCCOPY);
-                                outline(last, |q| { FillRect(dc, &q, edge); });
-                            }
+                            BitBlt(dc, last.left, last.top, last.right - last.left, last.bottom - last.top, mem, last.left, last.top, SRCCOPY);
+                            outline(last, |q| { FillRect(dc, &q, edge); });
+                            if !begun { animating = toolbar(hover, last); }
                         }
                         WM_SETCURSOR => {
                             SetCursor(LoadCursorW(null_mut(), IDC_CROSS));
@@ -365,6 +424,15 @@ unsafe fn run(mut bar: Toolbar) {
                 DeleteObject(sheet);
                 DeleteObject(edge);
                 ShowWindow(hwnd, SW_HIDE);
+                if let Some((sx, sy, sw, sh)) = drawn {
+                    GdiFlush();
+                    let r = RECT { left: (sx - x).max(0), top: (sy - y).max(0), right: (sx - x + sw).min(w), bottom: (sy - y + sh).min(h) };
+                    let data = std::slice::from_raw_parts(bits as *const u8, w as usize * 4 * h as usize);
+                    let rows = (r.top..r.bottom).flat_map(|n| &data[(n * w + r.left) as usize * 4..(n * w + r.right) as usize * 4]);
+                    let mut px: Vec<u8> = rows.copied().collect();
+                    px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+                    out = Some(((r.right - r.left) as usize, (r.bottom - r.top) as usize, px));
+                }
                 if let Some(r) = chosen {
                     GdiFlush();
                     let stride = w as usize * 4;
@@ -380,6 +448,7 @@ unsafe fn run(mut bar: Toolbar) {
         DeleteObject(bmp);
         DeleteDC(mem);
     }
+    out
 }
 
 #[cfg(test)]
@@ -428,6 +497,13 @@ mod tests {
         let strip = |r: RECT| assert!(r.left >= 3799 && r.right <= 3801);
         update_edges(before, after, strip, strip);
         update_edges(after, after, |_| panic!(), |_| panic!());
+    }
+    #[test]
+    fn a_click_takes_the_upper_window() {
+        let r = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
+        let all = [r(100, 100, 300, 300), r(-8, -8, 1928, 1040)];
+        let at = |x, y| under(&all, (x, y), (1920, 1080)).map(|r| (r.left, r.top, r.right, r.bottom));
+        assert_eq!((at(150, 150), at(500, 500), at(500, 1060)), (Some((100, 100, 300, 300)), Some((0, 0, 1920, 1040)), None));
     }
     #[test]
     fn crop_in_any_direction() {

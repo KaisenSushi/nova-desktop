@@ -4,7 +4,7 @@ use super::ui::selected;
 use super::*;
 use crate::{icon_of, name_key, put, size_text, sort_by};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::UI::{Controls::*, Input::KeyboardAndMouse::GetFocus, Shell::{SHGSI_ICON, SHGSI_LARGEICON, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL}, WindowsAndMessaging::*};
+use windows_sys::Win32::UI::{Controls::*, Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*};
 use winrust_common::{style::mix, t, tf};
 
 /// Orders the items by the sorted column: 0 name, 1 original folder, 2 date deleted, 3 size.
@@ -128,17 +128,10 @@ pub(super) unsafe fn paint(h: HWND) {
     winrust_common::style::backdrop(dc, cr, crate::ui::sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_title, f_body, f_small, f_glyph] = fonts();
-    // the bin's own icon, full or empty, on a soft tile
+    // the bin on a soft tile
     let tile = rc(crate::ui::sc(20), crate::ui::sc(24), crate::ui::sc(20) + crate::ui::sc(44), crate::ui::sc(68));
     crate::ui::fill(dc, tile, mix(pal.bg, pal.text, 0.07), crate::ui::sc(12));
-    if BIG_ICON.get() == 0 {
-        let mut si: SHSTOCKICONINFO = std::mem::zeroed();
-        si.cbSize = size_of::<SHSTOCKICONINFO>() as u32;
-        let id = if ALL.with_borrow(|v| !v.is_empty()) { SIID_RECYCLERFULL } else { SIID_RECYCLER };
-        if SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_LARGEICON, &mut si) >= 0 { BIG_ICON.set(si.hIcon as isize); }
-    }
-    let isz = crate::ui::sc(32);
-    DrawIconEx(dc, tile.left + (crate::ui::sc(44) - isz) / 2, tile.top + (crate::ui::sc(44) - isz) / 2, BIG_ICON.get() as HICON, isz, isz, 0, ptr::null_mut(), DI_NORMAL);
+    winrust_common::glyph::sign_on(dc, '\u{E74D}', crate::ui::sc(32), ((tile.left + tile.right) as f32 / 2.0, (tile.top + tile.bottom) as f32 / 2.0), pal.text, pal.accent);
     let tx = tile.right + crate::ui::sc(14);
     let of = SelectObject(dc, f_title as _);
     crate::ui::text(dc, title(), rc(tx, crate::ui::sc(22), cr.right, crate::ui::sc(48)), pal.text, DT_LEFT);
@@ -160,18 +153,18 @@ pub(super) unsafe fn paint(h: HWND) {
     if GetFocus() == EDIT.get() { crate::ui::fill(dc, sr, pal.accent, crate::ui::sc(12)); }
     crate::ui::fill(dc, rc(sr.left + 2, sr.top + 2, sr.right - 2, sr.bottom - 2), crate::ui::pill(), crate::ui::sc(10));
     SelectObject(dc, f_glyph as _);
-    crate::ui::text(dc, "\u{E721}", rc(sr.left + crate::ui::sc(14), sr.top, sr.left + crate::ui::sc(34), sr.bottom), pal.dim, DT_LEFT);
+    crate::ui::text(dc, "\u{E721}", rc(sr.left + crate::ui::sc(14), sr.top, sr.left + crate::ui::sc(30), sr.bottom), pal.dim, DT_CENTER);
     // pill buttons: restore in the accent colour, the rest plain; greyed when they have nothing to act on
     for (id, r) in buttons(h) {
         let (en, hot) = (enabled(id), HOT.get() == id);
         let (bg, fg) = match id {
             _ if !en => (mix(pal.bg, pal.text, 0.04), crate::ui::off()),
-            RESTORE => (if hot { mix(pal.accent, 0xFF_FFFF, 0.12) } else { pal.accent }, winrust_common::style::on_accent()),
+            RESTORE => (if hot { mix(pal.accent, pal.bg, 0.15) } else { pal.accent }, winrust_common::style::on_accent()),
             _ => (mix(pal.bg, pal.text, if hot { 0.13 } else { 0.08 }), pal.text),
         };
         crate::ui::fill(dc, r, bg, crate::ui::sc(10));
         SelectObject(dc, f_glyph as _);
-        crate::ui::text(dc, glyph(id), rc(r.left + crate::ui::sc(14), r.top, r.left + crate::ui::sc(30), r.bottom), fg, DT_LEFT);
+        crate::ui::text(dc, glyph(id), rc(r.left + crate::ui::sc(14), r.top, r.left + crate::ui::sc(30), r.bottom), fg, DT_CENTER);
         SelectObject(dc, f_body as _);
         crate::ui::text(dc, label(id), rc(r.left + crate::ui::sc(38), r.top, r.right - crate::ui::sc(12), r.bottom), fg, DT_LEFT);
     }
@@ -255,7 +248,7 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
             let himl = put(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
             let (mut iw, mut ih) = (0, 0);
             ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-            if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + crate::ui::sc(16), (r.top + r.bottom - ih) / 2, ILD_TRANSPARENT); }
+            if icon >= 0 { crate::signs::draw(himl, icon, dc, x[0] + crate::ui::sc(16), (r.top + r.bottom - ih) / 2); }
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_body as _);
             crate::ui::text(dc, &name, rc(x[0] + crate::ui::sc(16) + iw + crate::ui::sc(12), r.top, x[1] - crate::ui::sc(8), r.bottom), pal.text, DT_LEFT);

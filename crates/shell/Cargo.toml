@@ -8,7 +8,7 @@ authors.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "smooth-desktop"
+name = "nova-desktop"
 path = "src/main.rs"
 
 [features]
@@ -17,7 +17,6 @@ dry = []
 
 [dependencies]
 rust-explorer = { path = "../files" }
-rtaskmgr-win32 = { path = "../tasks" }
 winrust-common = { path = "../common", features = ["apps"] }
 smooth-core.workspace = true
 smooth-motion.workspace = true

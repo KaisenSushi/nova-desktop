@@ -75,18 +75,8 @@ pub(super) fn restore_tab_view(i: usize) {
     }
 }
 
-/// Opens a new tab on the current folder.
-pub(crate) fn tab_new() {
-    wm::NETWORK_NAV.bump();
-    let scroll = save_tab_view();
-    let tab = ST.with_borrow_mut(|st| {
-        st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: None });
-        st.active = st.tabs.len() - 1;
-        st.tab
-    });
-    ui::tab_grows(ST.with_borrow(|st| st.tabs.len() - 1));
-    tab_text(tab, 0, "", true);
-}
+/// Opens a new tab, which begins with Home.
+pub(crate) fn tab_home(h: HWND) { closed::tab_open_front(h, ui::RECENT.into(), || ()); }
 
 /// Opens `dir` in a new tab, staying on the current one (middle click on a folder row).
 pub(crate) fn tab_open(dir: PathBuf) {

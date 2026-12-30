@@ -7,14 +7,16 @@ use crate::wm::WM_UI;
 /// Hidden buttons use the same labels and command dispatch as visible ones. If there are no commands, More opens the folder menu directly.
 unsafe fn overflow(h: HWND, l: &Layout) -> i32 {
     let (back, fwd, new) = ST.with_borrow(|s| (s.hist.pos > 0, s.hist.pos + 1 < s.hist.v.len(), can_create(&s.dir)));
+    let files = !ST.with_borrow(|s| home::no_files(&s.dir));
     let items = [
         (BACK, l.back, "\u{E72B}", back), (FWD, l.fwd, "\u{E72A}", fwd),
         (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true),
         (NEW, l.new, "\u{E710}", new), (SEARCH, l.search, "\u{E721}", true),
+        (SORT, l.sort, "\u{E8CB}", files), (SHARE, l.share, "\u{E72D}", files && CHOSEN.get()),
         (VIEW, l.view, "\u{E8FD}", true), (SIDE, l.side, "\u{E946}", true),
     ];
     let mut hidden = items.into_iter().filter(|(_, r, _, enabled)| *enabled && r.right <= r.left).peekable();
-    let commands = !ST.with_borrow(|s| this_pc(&s.dir)) && l.cmds.len() < CMD_GLYPHS.len();
+    let commands = files && l.cmds.len() < CMD_GLYPHS.len();
     if !commands && hidden.peek().is_none() { return MORE; }
     let m = CreatePopupMenu();
     for (key, _, glyph, _) in hidden {
@@ -35,7 +37,7 @@ unsafe fn overflow(h: HWND, l: &Layout) -> i32 {
 pub fn in_address(h: HWND, x: i32, y: i32) -> bool {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(h, &mut r) };
-    inside(&layout(r.right, ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len()))).pill, x, y)
+    inside(&typing_box(&layout(r.right, ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len())))), x, y) || asking() && inside(&SCOPE_RECT.get(), x, y)
 }
 
 // ---------- chrome window ----------
@@ -50,6 +52,14 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     match m {
         WM_PAINT => paint_chrome(h),
         WM_ERASEBKGND => return 1,
+        WM_NCHITTEST if BUTTONS_W.get() > 0 && TABDRAG.get().is_none() => {
+            // Between the tabs is the title bar: the window is moved, sized and maximized by it.
+            let mut p = POINT { x, y };
+            ScreenToClient(h, &mut p);
+            let edge = IsZoomed(GetParent(h)) == 0 && p.y < sc(5);
+            if p.y < sc(TAB_ROW) && (edge || hit(&layout_now(), p.x, p.y) == NONE) { return HTTRANSPARENT as LRESULT; }
+            return DefWindowProcW(h, m, wp, lp);
+        }
         WM_SIZE => { hide_tip(h); place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == TIP_TIMER => { KillTimer(h, TIP_TIMER); show_tip(h, HOT.get()); }
@@ -58,11 +68,20 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 if !d.moved && (x - d.x0).abs().max((y - d.y0).abs()) > sc(6) { d.moved = true; }
                 if d.moved {
                     let l = layout_now();
+                    if l.tabs.len() == 1 {
+                        // The only tab is the title of the window: it takes the window with it.
+                        TABDRAG.set(None);
+                        ReleaseCapture();
+                        let mut p = POINT { x: d.x0, y: d.y0 };
+                        ClientToScreen(h, &mut p);
+                        SendMessageW(GetParent(h), WM_NCLBUTTONDOWN, HTCAPTION as usize, ((p.y & 0xFFFF) << 16 | p.x & 0xFFFF) as isize);
+                        return 0;
+                    }
                     let mut cr: RECT = std::mem::zeroed();
                     GetClientRect(h, &mut cr);
                     d.x = x;
                     d.slot = tab_gap(&l.tabs, x);
-                    d.outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                    d.outside = x < 0 || x >= cr.right || y < 0 || y >= sc(TAB_ROW);
                     // over another explorer window? then that window shows the gap and takes the tab on release
                     let mut sp = POINT { x, y };
                     ClientToScreen(h, &mut sp);
@@ -118,14 +137,16 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
-                    // the rest of the pill: type a path (or refine the active search)
-                    if searching() {
+                    // the rest of the pill: type a path, or refine the search where that has no box of its own
+                    let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
+                    if searching() && !recent() && !search_box(&l) {
                         set_asking(true);
                         crate::edits::update_search_hint();
+                        SetFocus(edit);
+                        SendMessageW(edit, EM_SETSEL, 0, -1);
+                    } else if GetFocus() != edit {
+                        crate::edits::address_focus();
                     }
-                    let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
-                    SetFocus(edit);
-                    SendMessageW(edit, EM_SETSEL, 0, -1);
                 }
                 InvalidateRect(h, ptr::null(), 0);
                 return 0;
@@ -142,6 +163,16 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
                 return 0;
             }
+            if k == SEARCH && (asking() || searching() && !recent()) {
+                // the words stay, to be changed
+                set_asking(true);
+                crate::edits::update_search_hint();
+                let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
+                if GetFocus() != edit { if let Some(q) = search_query() { SetWindowTextW(edit, w(&q).as_ptr()); } }
+                SetFocus(edit);
+                SendMessageW(edit, EM_SETSEL, 0, -1);
+                return 0;
+            }
             PRESS.set((k, now()));
             InvalidateRect(h, ptr::null(), 0);
             // a tab pressed can be dragged along the bar, pulled out into a window of its own, or dropped on another explorer
@@ -153,7 +184,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let k = if k == MORE { overflow(GetParent(h), &l) } else { k };
             if k == 0 { return 0; } // dismissed the overflow menu
             let (act, idx) = match k {
-                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
+                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), SORT => (31, 0), SHARE => (32, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if (CLOSE..CRUMB).contains(&k) => (2, (k - CLOSE) as isize),
                 k if (TAB..CLOSE).contains(&k) => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
                 _ => return 0,
@@ -164,7 +195,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             if wp & 0x0008 != 0 { return 0; } // Ctrl+wheel zooms the folder view
             let mut pt = POINT { x, y };
             ScreenToClient(h, &mut pt);
-            if pt.y < 0 || pt.y >= sc(40) { return 0; }
+            if pt.y < 0 || pt.y >= sc(TAB_ROW) { return 0; }
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
             let (n, active) = ST.with(|c| c.try_borrow().map_or((1, 0), |s| (s.tabs.len(), s.active)));
@@ -201,7 +232,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 let l = layout_now();
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut cr);
-                let outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                let outside = x < 0 || x >= cr.right || y < 0 || y >= sc(TAB_ROW);
                 if outside {
                     // pulled out of the tab bar: the tab opens in a new explorer window
                     if l.tabs.len() > 1 { PostMessageW(GetParent(h), WM_UI, 28, d.from as isize); }
@@ -225,7 +256,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_RBUTTONUP => {
             // unused toolbar space (not a button, a tab or the address pill): the current folder's own menu
             let l = layout_now();
-            if y >= sc(40) && hit(&l, x, y) == NONE && !inside(&l.pill, x, y) {
+            if y >= sc(TAB_ROW) && hit(&l, x, y) == NONE && !inside(&l.pill, x, y) {
                 PostMessageW(GetParent(h), WM_UI, 23, 0);
             }
         }
@@ -235,6 +266,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             if (wp >> 16) == 0x0200 {
                 set_asking(false); // left without a search: the box is an address again
                 SendMessageW(lp as HWND, 0x1501, 0, w("").as_ptr() as isize); // EM_SETCUEBANNER: no hint
+                place_edit(h);
             }
             InvalidateRect(h, ptr::null(), 0);
         }
@@ -243,8 +275,8 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let dc = wp as HDC;
             SetTextColor(dc, pal().text);
             SetBkColor(dc, pill());
-            if BRUSH.get() == 0 { BRUSH.set(CreateSolidBrush(pill()) as isize); }
-            return BRUSH.get();
+            SetBkMode(wp as HDC, if winrust_common::backbuf::veil() > 0 { TRANSPARENT as i32 } else { OPAQUE as i32 });
+            return box_brush();
         }
         _ => return DefWindowProcW(h, m, wp, lp),
     }

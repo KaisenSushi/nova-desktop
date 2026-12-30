@@ -46,6 +46,8 @@ pub struct GlassStyle {
     blur: f32,
     /// One for each `Cast`: the picture, how far it reaches and how much is around its middle.
     shadows: [(CompositionBrush, f32, f32); 5],
+    /// The light just inside the edge of liquid glass, in the same order, and how much is around its middle.
+    gloss: [(CompositionBrush, f32); 5],
 }
 
 /// The shadow of a piece of glass. Each is made for the corners of what casts it: where the two differ, it gets heavy.
@@ -61,8 +63,12 @@ pub enum Cast {
 /// How far below the glass its shadow hangs, as a share of its reach.
 const DROP: f32 = 0.08;
 
+/// How round a menu is, as a part of how round a panel is.
+pub const MENU: f32 = 18.0 / 28.0;
+
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
+    /// `corner`: of the bar, and of the panels.
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, (corner, panel): (f32, f32)) -> Result<GlassStyle> {
         // Everything is measured in units times the scale of the screen, so it looks the same on every one.
         let nine = |reach: f32, corner: f32, strength: f32| -> Result<(CompositionBrush, f32, f32)> {
             let (reach, corner) = ((reach * scale).round(), (corner * scale).round());
@@ -75,13 +81,24 @@ impl GlassStyle {
             Ok((layer.brush().cast()?, reach, inset))
         };
         // In the order of `Cast`.
-        let shadows = [nine(20.0, 20.0, strength)?, nine(26.0, 27.0, strength)?, nine(16.0, 18.0, strength * 0.9)?, nine(8.0, 11.0, strength * 0.7)?, nine(26.0, 26.0, strength * 0.5)?];
+        let shadows = [nine(20.0, corner, strength)?, nine(26.0, panel, strength)?, nine(16.0, panel * MENU, strength * 0.9)?, nine(8.0, panel.min(11.0), strength * 0.7)?, nine(26.0, panel, strength * 0.5)?];
+        let gloss = |reach: f32, corner: f32| -> Result<(CompositionBrush, f32)> {
+            let (reach, corner) = ((reach * scale).round(), (corner * scale).round());
+            let inset = reach.max(corner) + 1.0;
+            let n = (inset * 2.0) as u32 + 2;
+            let px = gloss_pixels(n, reach, corner);
+            let layer = gfx.layer()?;
+            layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
+            layer.stretch()?;
+            Ok((layer.brush().cast()?, inset))
+        };
+        let gloss = [gloss(9.0, corner)?, gloss(18.0, panel)?, gloss(12.0, panel * MENU)?, gloss(6.0, panel.min(11.0))?, gloss(18.0, panel)?];
         let blur = (20.0 * scale).round();
         if let Backdrop::Live = backdrop {
             // Ready before the first menu.
             gfx.effect(true, blur, h!("below"))?;
         }
-        Ok(GlassStyle { backdrop, still: None, limited_host: false, frame: None, blur, shadows })
+        Ok(GlassStyle { backdrop, still: None, limited_host: false, frame: None, blur, shadows, gloss })
     }
 }
 
@@ -114,6 +131,15 @@ fn curve_pixels(radius: u32, fringe: bool) -> Vec<u8> {
     pixels
 }
 
+#[cfg(test)]
+#[test]
+fn gloss_is_light_at_the_edge_and_nothing_in_the_middle() {
+    let n = 58;
+    let px = gloss_pixels(n, 18.0, 28.0);
+    let at = |x: u32, y: u32| px[(4 * (y * n + x)) as usize];
+    assert_eq!(at(n / 2, n / 2), 0);
+    assert!(at(n / 2, 0) > at(n / 2, n - 1) && at(n / 2, n - 1) > at(0, n / 2) / 2 && at(n / 2, 0) > at(n / 2, 6));
+}
 #[cfg(test)]
 #[test]
 fn smooth_curve_has_no_inner_ring() {
@@ -163,6 +189,26 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
     out
 }
 
+/// White light that has got into the glass at its edge: most where it comes from, some on the far side, little between.
+fn gloss_pixels(n: u32, reach: f32, corner: f32) -> Vec<u8> {
+    let half = n as f32 / 2.0;
+    let mut out = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let (px, py) = (x as f32 + 0.5 - half, y as f32 + 0.5 - half);
+            let (qx, qy) = (px.abs() - half + corner, py.abs() - half + corner);
+            let d = corner - qx.max(0.0).hypot(qy.max(0.0)) - qx.max(qy).min(0.0);
+            // Which way the nearest edge looks.
+            let (ex, ey) = if qx > 0.0 && qy > 0.0 { (qx / qx.hypot(qy), qy / qx.hypot(qy)) } else if qx > qy { (1.0, 0.0) } else { (0.0, 1.0) };
+            let to_light = -(ex * px.signum() * 0.45 + ey * py.signum() * 0.89);
+            let lit = 0.10 + 0.34 * to_light.max(0.0) + 0.20 * (-to_light).max(0.0);
+            let deep = 1.0 - (d / reach).clamp(0.0, 1.0);
+            out.extend_from_slice(&[(lit * deep.powi(3) * 255.0).round() as u8; 4]);
+        }
+    }
+    out
+}
+
 /// Where a piece of glass is, in physical pixels of its overlay. `ax`/`ay` say which point of it
 /// stays put while it grows: `(0.5, 1.0)` is the middle of the bottom edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,6 +223,8 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    /// Goes where the tint goes.
+    gloss: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     masked: RefCell<Option<(ContainerVisual, SpriteVisual, SpriteVisual)>>,
@@ -204,7 +252,17 @@ pub struct Glass {
     /// Around open live glass: see `wake`.
     halo: SpriteVisual,
     awake: Cell<bool>,
+    /// Asked to be awake, also while it is not live: it may become so again while it is open.
+    wake: Cell<bool>,
     live: Cell<bool>,
+    /// Nothing to be seen but what is in it: it lies on other glass that does the rest.
+    bare: Cell<bool>,
+    /// Without a shadow, whatever happens to the rest.
+    flat: Cell<bool>,
+    /// Other glass stands for it.
+    veiled: Cell<bool>,
+    /// Until when it is on its way to being bare or veiled.
+    thin_until: Cell<Option<Instant>>,
     /// Until when it is fading in.
     coming: Cell<Option<Instant>>,
     /// Of the glass and its rim, as last told: top to bottom, twice.
@@ -257,6 +315,9 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
+        let gloss = c.CreateSpriteVisual()?;
+        gloss.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        tint.Children()?.InsertAtTop(&gloss)?;
         let still = c.CreateSpriteVisual()?;
         still.SetOpacity(0.0)?;
         body.Children()?.InsertAbove(&still, &backdrop)?;
@@ -289,6 +350,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            gloss,
             shadow,
             rim,
             clip,
@@ -310,7 +372,12 @@ impl Glass {
             native: Cell::new(false),
             halo,
             awake: Cell::new(false),
+            wake: Cell::new(false),
             live: Cell::new(false),
+            bare: Cell::new(false),
+            flat: Cell::new(false),
+            veiled: Cell::new(false),
+            thin_until: Cell::new(None),
             coming: Cell::new(None),
             colours: Cell::new(None),
         })
@@ -334,7 +401,7 @@ impl Glass {
     }
 
     fn colours_of(p: &Palette) -> [Color; 4] {
-        [p.tint.0, p.tint.1, p.rim, p.rim.alpha(p.rim.a * 0.3)]
+        [p.tint.0, p.tint.1, p.shine.unwrap_or(p.rim), p.rim]
     }
     /// Would it have other colours with these?
     pub fn recolours(&self, p: &Palette) -> bool {
@@ -343,6 +410,7 @@ impl Glass {
     /// Update the existing gradients without replacing the live backdrop,
     /// its blur effect, or the surfaces that display the window.
     pub fn retint(&self, p: &Palette, time: Duration) -> Result<()> {
+        self.gloss.SetIsVisible(p.shine.is_some())?;
         let to = Self::colours_of(p);
         if self.colours.get() == Some(to) { return Ok(()); }
         let tint: CompositionLinearGradientBrush = self.tint.Brush()?.cast()?;
@@ -446,6 +514,8 @@ impl Glass {
             Ok(x)
         };
         let c = &self.gfx.compositor;
+        // The same for the live backdrop and the still picture: the bar fades between them.
+        let vivid = if p.shine.is_some() { 1.9 } else if p.dark { 1.55 } else { 1.35 };
         match &s.backdrop {
             Backdrop::Live => {
                 if let Some(frame) = &s.frame {
@@ -455,7 +525,7 @@ impl Glass {
                     self.backdrop.SetIsVisible(true)?;
                 } else if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
-                    let brush = self.gfx.effect(false, if p.dark { 1.55 } else { 1.35 }, h!("behind"))?;
+                    let brush = self.gfx.effect(false, vivid, h!("behind"))?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
                     self.backdrop.SetIsVisible(true)?;
@@ -489,13 +559,16 @@ impl Glass {
         self.still.SetOpacity(self.wall_alpha())?;
         match s.still.as_ref().filter(|_| self.live.get()) {
             Some(wall) => {
-                let brush = self.gfx.effect(false, if p.dark { 1.55 } else { 1.35 }, h!("wall"))?;
+                let brush = self.gfx.effect(false, vivid, h!("wall"))?;
                 brush.SetSourceParameter(h!("wall"), wall)?;
                 self.still.SetBrush(&brush)?;
                 self.still.SetSize(self.rim.Size()?)?;
                 self.still.SetIsVisible(true)?;
             }
-            None => self.still.SetIsVisible(false)?,
+            None => {
+                self.still.SetBrush(None::<&CompositionBrush>)?;
+                self.still.SetIsVisible(false)?;
+            }
         }
         // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
@@ -517,12 +590,19 @@ impl Glass {
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        rim.SetEndPoint(Vector2 { X: if p.shine.is_some() { 0.6 } else { 0.0 }, Y: 1.0 })?;
         rim.ColorStops()?.Append(&stop(2)?)?;
         rim.ColorStops()?.Append(&stop(3)?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
         let (cast, size) = self.cast.get();
+        self.gloss.SetIsVisible(p.shine.is_some())?;
+        // also while it does not show: the bar gets it back without another style
+        let (picture, inset) = &s.gloss[cast as usize];
+        let gloss = c.CreateNineGridBrush()?;
+        gloss.SetInsets(*inset)?;
+        gloss.SetSource(picture)?;
+        self.gloss.SetBrush(&gloss)?;
         let (picture, reach, inset) = &s.shadows[cast as usize];
         let shadow = c.CreateNineGridBrush()?;
         shadow.SetInsets(*inset)?;
@@ -532,12 +612,57 @@ impl Glass {
         let far = s.blur * 5.0;
         self.halo.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {far}, g.py - g.h * g.ay - {far}, 0)")))?)?;
         self.halo.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {0}, g.h + {0})", far * 2.0)))?)?;
-        if !self.live.get() {
-            self.wake(false)?;
-        }
+        self.wake(self.wake.get())?;
         self.shadow.SetBrush(&shadow)?;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * DROP).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
+        if self.bare.get() {
+            self.strip(false)?;
+        }
+        if self.veiled.get() {
+            self.root.SetIsVisible(false)?;
+        }
+        Ok(())
+    }
+    /// Show only the content, or all of the glass again.
+    pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
+        if self.bare.replace(on) == on {
+            return Ok(());
+        }
+        self.thin_until.set((on && !time.is_zero()).then(|| Instant::now() + time));
+        if !on || time.is_zero() {
+            self.strip(!on)?;
+        }
+        let (full, wall) = (self.host_alpha(), self.wall_alpha());
+        for (v, to) in [(&self.backdrop, full), (&self.tint, 1.0), (&self.still, wall)] {
+            fade(v, (!on).then_some(0.0), if on { 0.0 } else { to }, time, Duration::ZERO)?;
+        }
+        fade(&self.rim, (!on).then_some(0.0), if on { 0.0 } else { 1.0 }, time, Duration::ZERO)
+    }
+    fn strip(&self, visible: bool) -> Result<()> {
+        self.backdrop.SetIsVisible(visible)?;
+        self.tint.SetIsVisible(visible)?;
+        self.still.SetIsVisible(visible && self.still.Brush().is_ok())?;
+        self.rim.SetIsVisible(visible)
+    }
+    /// Out of sight while other glass stands for it, and back.
+    pub fn veil(&self, on: bool, time: Duration) -> Result<()> {
+        if self.veiled.replace(on) == on {
+            return Ok(());
+        }
+        if on {
+            self.thin_until.set(Some(Instant::now() + time));
+            return self.dim(None, 0.0, time, Duration::ZERO);
+        }
+        self.thin_until.set(None);
+        // It may have become glass of another kind meanwhile, which fades by other parts.
+        for v in [self.root.cast::<Visual>()?, self.tint.cast()?, self.content.cast()?, self.rim.cast()?, self.above.cast()?] {
+            fade(&v, None, 1.0, Duration::ZERO, Duration::ZERO)?;
+        }
+        fade(&self.backdrop, None, self.host_alpha(), Duration::ZERO, Duration::ZERO)?;
+        fade(&self.still, None, self.wall_alpha(), Duration::ZERO, Duration::ZERO)?;
+        self.root.SetIsVisible(true)?;
+        self.dim(Some(0.0), 1.0, time, Duration::ZERO)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
@@ -624,13 +749,15 @@ impl Glass {
         self.values.borrow().iter().map(|v| v.left(now, 1.0)).max().unwrap_or_default()
     }
     pub fn panel_rim(&self, visible: bool) {
+        let visible = visible && !self.bare.get();
         // The nine-grid shadow overlaps the panel by several pixels. An opaque
         // opening frame used to cover that band, but the live underlay cannot.
         if self.rim.IsVisible().ok() != Some(visible) {
             let _ = self.rim.SetIsVisible(visible);
         }
-        if self.shadow.IsVisible().ok() != Some(visible) {
-            let _ = self.shadow.SetIsVisible(visible);
+        let casts = visible && !self.flat.get();
+        if self.shadow.IsVisible().ok() != Some(casts) {
+            let _ = self.shadow.SetIsVisible(casts);
         }
     }
     fn update_mask(&self, radius: u32) {
@@ -689,7 +816,7 @@ impl Glass {
         if self.calm.get() { 1.0 } else if self.limited_host.get() { 0.16 } else { 0.0 }
     }
     pub fn calm(&self, on: bool, time: Duration, delay: Duration) -> Result<()> {
-        if self.calm.replace(on) == on {
+        if self.calm.replace(on) == on || self.veiled.get() || self.bare.get() {
             return Ok(());
         }
         fade(&self.still, None, self.wall_alpha(), time, delay)
@@ -698,7 +825,7 @@ impl Glass {
     pub fn renew(&self, time: Duration) -> Result<()> {
         let now = Instant::now();
         // While it fades, all of it is repainted anyway.
-        if !self.live.get() || self.calm.get() || self.leaving() || self.coming.get().is_some_and(|t| now < t) {
+        if !self.live.get() || self.calm.get() || self.bare.get() || self.veiled.get() || self.leaving() || self.coming.get().is_some_and(|t| now < t) {
             return Ok(());
         }
         // Too little to see, enough to count as a change.
@@ -708,6 +835,7 @@ impl Glass {
     /// as it happens to be repainting, so the colour jumps with whatever changes nearby. While this
     /// is on, the whole surrounding is always repainted. Only for glass that is open for a moment.
     pub fn wake(&self, on: bool) -> Result<()> {
+        self.wake.set(on);
         let on = on && self.live.get();
         if self.awake.replace(on) == on {
             return Ok(());
@@ -726,8 +854,11 @@ impl Glass {
         self.halo.StartAnimation(h!("Opacity"), &a)
     }
     /// Cast no shadow.
-    pub fn flat(&self) -> Result<()> {
-        self.shadow.SetIsVisible(false)
+    pub fn flat(&self, on: bool) -> Result<()> {
+        if self.flat.replace(on) == on {
+            return Ok(());
+        }
+        self.shadow.SetIsVisible(!on)
     }
     /// Give way a little under the finger.
     pub fn press(&self, down: bool, on: Option<Spring>) -> Result<()> {
@@ -817,9 +948,18 @@ impl Glass {
     }
     /// Finish a `pop_out`. Returns when to call again.
     pub fn tick(&self, now: Instant) -> Result<Option<Instant>> {
+        if self.thin_until.get().is_some_and(|t| now >= t) {
+            self.thin_until.set(None);
+            // What cannot be seen need not be drawn.
+            if self.veiled.get() {
+                self.root.SetIsVisible(false)?;
+            } else if self.bare.get() {
+                self.strip(false)?;
+            }
+        }
         match self.fade_until.get() {
             Some(t) if now >= t => self.hide().map(|_| None),
-            other => Ok(other),
+            other => Ok(other.into_iter().chain(self.thin_until.get()).min()),
         }
     }
 }

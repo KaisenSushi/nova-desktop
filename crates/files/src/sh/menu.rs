@@ -178,7 +178,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             let _ole = OleGuard(ole_ok);
             crate::ui::set_dpi(dpi);
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
-            let cls = crate::w("RxShellMenuHost");
+            let cls = crate::w("NovaShellMenuHost");
             MENU_HOST_REG.call_once(|| {
                 let wc = windows_sys::Win32::UI::WindowsAndMessaging::WNDCLASSW {
                     lpfnWndProc: Some(menu_host_proc), hInstance: inst, lpszClassName: cls.as_ptr(), ..std::mem::zeroed()

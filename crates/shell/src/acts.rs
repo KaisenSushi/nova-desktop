@@ -1,7 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -70,9 +70,10 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Open(What::Menu(Menu::Power)) if self.st.cfg.general.power_screen => self.open(What::Power, Some(at.monitor), None),
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(_)) && self.panel().is_some() {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -87,7 +88,8 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    // Start opens in the middle of its block, everything else above its button.
+                    let from = (panel_owner(&w).is_some() && w != What::Start || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -95,6 +97,11 @@ impl App {
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
+            // Windows has its Run window among the apps.
+            Act::Launch(id) if id == "Microsoft.Windows.Shell.RunDialog" && self.st.cfg.general.own_run => {
+                self.learn(&format!("app:{id}"), None);
+                self.act(Act::RunBox, at)
+            }
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
@@ -162,6 +169,10 @@ impl App {
                 }
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::ChoosePlace => {
+                self.close(false);
+                jobs::choose_place(&self.link);
+            }
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
@@ -335,9 +346,8 @@ impl App {
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
-                if let Some(h) = self.st.results.get(i).cloned() {
-                    self.act(h.act, at);
-                }
+                self.st.selected = i;
+                self.choose_result(false, at);
             }
 
             Act::Session(s) => {
@@ -349,6 +359,7 @@ impl App {
                     Session::SignOut => util::session::sign_out(),
                     Session::Restart => util::session::restart(),
                     Session::ShutDown => util::session::shut_down(),
+                    Session::Firmware => util::session::firmware(),
                 }
             }
 
@@ -445,19 +456,39 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
-            Act::Files | Act::Tasks => {
+            Act::Files => {
                 self.expect();
                 self.close(false);
-                let g = &self.st.general();
-                let files = matches!(a, Act::Files);
-                let own = if files { g.own_files } else { g.own_tasks };
-                util::thread("open", move || crate::parts::open(files, own));
+                let own = self.st.general().own_files;
+                util::thread("open", move || crate::parts::open(own));
+            }
+            Act::Run(line, false) if line == crate::tools::RUN && self.st.cfg.general.own_run => self.act(Act::RunBox, at),
+            Act::MorePreviews(by) => self.more_previews(by),
+            Act::RunBox => {
+                // The keyboard goes back to the same window as before.
+                let before = self.before;
+                self.run_next = true;
+                self.close(false);
+                self.before = before;
+                self.open(What::Find, Some(self.here()), None);
+            }
+            Act::Forget => {
+                self.st.learned = Default::default();
+                self.unsaved.learned = true;
+                self.after(Tick::Save, 0);
+                self.dirty |= topic::VIEW;
             }
             Act::Run(line, admin) => {
+                let keep = self.st.run_box && self.panel() == Some(&What::Find) && !smooth_core::learned::secret(&line);
                 self.expect();
                 self.close(false);
+                let link = self.link.clone();
                 util::thread("run", move || {
-                    crate::tools::run(&line, admin);
+                    if !crate::tools::run(&line, admin) {
+                        link.send(crate::jobs::Msg::NoSuch(line));
+                    } else if keep {
+                        link.send(crate::jobs::Msg::Ran(line));
+                    }
                 });
             }
             Act::Url(u) => {
@@ -465,8 +496,7 @@ impl App {
                 self.close(false);
                 let own = self.st.general().own_files;
                 let shot = u.starts_with("ms-screenclip:");
-                let smooth = self.st.general().smooth_snip.unwrap_or(self.st.permanent.active);
-                if shot && smooth { self.later(Tick::Snip, 350); return; }
+                if shot && self.st.general().smooth_snip { self.later(Tick::Snip, 350); return; }
                 util::thread("open", move || {
                     if shot {
                         // Our own panel should not be in the picture.
@@ -494,7 +524,10 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
-            Act::Set(f) => self.set(|c| f(c)),
+            Act::Set(f) => {
+                self.leave_colour();
+                self.set(|c| f(c))
+            }
             Act::Permanent(_) if self.st.permanent.busy => {}
             Act::Permanent(on) => self.permanent(on),
             Act::PermanentLater => {
@@ -507,19 +540,6 @@ impl App {
                     self.say(tr("That did not work"), &e.message());
                 }
                 self.st.autostart = crate::install::autostart();
-                self.dirty |= topic::VIEW;
-            }
-            Act::HoldPreview(on) => {
-                let p = crate::parts::hold_preview();
-                if on {
-                    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-                    let _ = std::fs::write(p, "");
-                } else { let _ = std::fs::remove_file(p); }
-                self.dirty |= topic::VIEW;
-            }
-            Act::OwnZip(on) => {
-                crate::parts::set_own_zip(on);
-                self.st.own_zip = crate::parts::own_zip();
                 self.dirty |= topic::VIEW;
             }
             Act::Clean => {
@@ -557,7 +577,7 @@ impl App {
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
     pub(crate) fn genie_window(&self, h: isize, monitor: isize, action: fn(isize)) {
-        if self.st.cfg.look.genie && self.st.look.animations && wins::foreground() == h {
+        if self.st.cfg.look.genie && !self.motion.reduced && wins::foreground() == h {
             if let Some(screen) = self.screen(monitor) {
                 if let Some(rect) = screen.island(Island::Apps).or_else(|| screen.island(Island::Pill)) {
                     let x = screen.m.x + (rect.cx() * screen.scale).round() as i32;
@@ -633,19 +653,34 @@ impl App {
             });
         }
     }
+    /// Open what is chosen among the results, and remember that.
+    pub fn choose_result(&mut self, admin: bool, at: At) {
+        let Some(h) = self.st.results.get(self.st.selected).cloned() else { return };
+        // A line of the Run window is remembered when it has worked.
+        if let Some(what) = crate::search::key(&h).filter(|k| !k.starts_with("run:")) {
+            let q = self.st.draft(Field::Search).to_string();
+            // Launching an app counts by itself.
+            if matches!(h.act, Act::Launch(_)) {
+                if self.st.cfg.search.learn {
+                    self.st.learned.picked(&q, &what, util::now());
+                }
+            } else {
+                self.learn(&what, Some(&q));
+            }
+        }
+        let act = h.more.iter().find(|m| admin && matches!(m.2, Act::Admin(_) | Act::Run(_, true))).map(|m| m.2.clone());
+        self.act(act.unwrap_or(h.act), at);
+    }
     fn launch(&mut self, id: String, admin: bool) {
+        self.learn(&format!("app:{id}"), None);
         self.expect();
         self.close(false);
         self.starts(&id);
-        let part = crate::parts::instead_of(&id, &self.st.apps).filter(|p| if *p == 0 { self.st.general().own_files } else { self.st.general().own_tasks });
+        // One of ours that was chosen among the apps is meant, whatever the keys do.
+        let ours = id == crate::parts::ID || !admin && id == smooth_core::tasks::EXPLORER && self.st.general().own_files;
         util::thread("launch", move || {
-            if crate::parts::known(&id) {
-                crate::parts::launch(&id);
-            } else if let Some(part) = part.filter(|_| !admin) {
-                crate::parts::open(part == 0, true);
-            } else if part == Some(1) {
-                // by its file ours would open again
-                rtaskmgr_win32::real_taskmgr("", true);
+            if ours {
+                crate::parts::open(true);
             } else {
                 apps::launch(&id, admin);
             }
@@ -755,6 +790,17 @@ impl App {
                     self.set(|c| c.weather.town = Some(t));
                 }
             }
+            Field::Hide => {
+                clear(self);
+                self.set_field(None);
+                if !text.is_empty() {
+                    self.set(|c| {
+                        if !c.search.hide.contains(&text) {
+                            c.search.hide.push(text)
+                        }
+                    });
+                }
+            }
             Field::Calendar => {
                 let url = text.replacen("webcal://", "https://", 1);
                 if url.starts_with("http://") {
@@ -769,7 +815,13 @@ impl App {
                     });
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Greeting | Field::Colour(_) => self.set_field(None),
+        }
+    }
+    /// What was typed belongs to the theme it was typed for.
+    pub fn leave_colour(&mut self) {
+        if matches!(self.st.field, Some(Field::Colour(_))) {
+            self.set_field(None);
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -778,7 +830,19 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::Greeting => self.set(|c| c.bar.text = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Colour(p) => {
+                let (dark, now) = (self.st.cfg.look.dark(self.st.look.dark), self.st.cfg.look.paint(p, (self.st.look.dark, self.st.look.accent), self.st.accent));
+                match smooth_core::color::Color::parse(&t) {
+                    // Only looked at: it goes on following the wallpaper.
+                    Some(c) if c.hex() == now.hex() => {}
+                    Some(c) => self.set(|s| *s.look.paint_mut(p, dark) = c.hex()),
+                    None if t.is_empty() => self.set(|s| s.look.paint_mut(p, dark).clear()),
+                    None => self.say(tr("That is not a colour"), tr("Write it like #1e90ff")),
+                }
+                self.colour_drafts();
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

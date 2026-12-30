@@ -120,6 +120,76 @@ pub fn as_url(q: &str) -> Option<String> {
     (host.contains('.') && !host.starts_with('.') && !host.contains('@') && port.parse::<u16>().is_ok() && known.contains(&tld.as_str())).then(|| format!("https://{q}"))
 }
 
+/// `*` stands for anything, `?` for one letter; `text` is in lower case already.
+fn like(pattern: &[char], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // The last star, and up to where it reaches so far. Going back to an earlier one is never needed.
+    let mut star = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, t));
+                p += 1;
+            }
+            Some(c) if *c == '?' || *c == text[t] => (p, t) = (p + 1, t + 1),
+            _ => {
+                let Some((at, to)) = star else { return false };
+                star = Some((at, to + 1));
+                (p, t) = (at + 1, to + 1);
+            }
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+/// What the search is to leave out. A pattern is about a name, or about a whole path if there is a `\\` in it.
+#[derive(Clone, Debug, Default)]
+pub struct Hidden(Vec<(bool, Vec<char>)>);
+impl Hidden {
+    pub const fn none() -> Hidden {
+        Hidden(vec![])
+    }
+    pub fn new(patterns: &[String]) -> Hidden {
+        Hidden(patterns.iter().map(|p| p.trim().trim_end_matches('\\').to_lowercase()).filter(|p| !p.is_empty()).map(|p| (p.contains('\\'), p.chars().collect())).collect())
+    }
+    pub fn name(&self, name: &str) -> bool {
+        !self.0.is_empty() && {
+            let t: Vec<char> = name.to_lowercase().chars().collect();
+            self.0.iter().any(|(path, p)| !path && like(p, &t))
+        }
+    }
+    /// A file is hidden with the folder it is in.
+    pub fn path(&self, path: &str) -> bool {
+        !self.0.is_empty() && {
+            let t: Vec<char> = path.to_lowercase().chars().collect();
+            path.split('\\').any(|n| self.name(n)) || self.0.iter().any(|(whole, p)| *whole && (like(p, &t) || like(&[p.as_slice(), &['\\', '*']].concat(), &t)))
+        }
+    }
+}
+
+/// What a letter in front of the query narrows the search to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Only {
+    All,
+    Files,
+    Settings,
+    Apps,
+    Commands,
+}
+/// `f`, `s`, `a` and a space, or `>`; then what is looked for.
+pub fn only(query: &str) -> (Only, &str) {
+    let q = query.trim();
+    let kind = |k: &str| match k {
+        "f" | "F" => Some(Only::Files),
+        "s" | "S" => Some(Only::Settings),
+        "a" | "A" => Some(Only::Apps),
+        _ => None,
+    };
+    if let Some(rest) = q.strip_prefix('>').map(str::trim).filter(|r| !r.is_empty()) {
+        return (Only::Commands, rest);
+    }
+    q.split_once(' ').and_then(|(k, rest)| Some((kind(k)?, rest.trim()))).unwrap_or((Only::All, q))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +208,30 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+    }
+    #[test]
+    fn patterns_hide_names_folders_and_paths() {
+        let h = Hidden::new(&["*.log".into(), "node_modules".into(), r"C:\Old*\Secret".into(), "  ".into(), "a**b?".into(), "private\\".into()]);
+        for p in [r"C:\x\Setup.LOG", r"C:\x\node_modules\y\z.js", r"C:\Old stuff\secret", r"C:\Old\Secret\a.txt", r"C:\axxbc", r"C:\Private\a.txt"] {
+            assert!(h.path(p), "{p}");
+        }
+        for p in [r"C:\x\logs.txt", r"C:\x\my node_modules.txt", r"C:\Secret\a.txt", r"C:\axxb"] {
+            assert!(!h.path(p), "{p}");
+        }
+        assert!(h.name("x.log") && !h.name("Notepad") && !Hidden::new(&[]).path("x.log"));
+        // Nothing that is typed as a pattern may take long.
+        assert!(!Hidden::new(&["*a".repeat(40) + "b"]).name(&"a".repeat(3000)));
+        assert!(Hidden::new(&["*a*b*".into()]).name("xxabab") && !Hidden::new(&["*a?".into()]).name("ba"));
+    }
+    #[test]
+    fn a_letter_narrows_the_search() {
+        assert_eq!(only("f my report "), (Only::Files, "my report"));
+        assert_eq!(only("S night"), (Only::Settings, "night"));
+        assert_eq!(only("a disc"), (Only::Apps, "disc"));
+        assert_eq!((only(">lock"), only("> lock")), ((Only::Commands, "lock"), (Only::Commands, "lock")));
+        for q in ["f", "a ", "steam", "fx tool", ">", "yt a b"] {
+            assert_eq!(only(q), (Only::All, q.trim()), "{q}");
+        }
     }
     #[test]
     fn accents_need_not_be_typed() {

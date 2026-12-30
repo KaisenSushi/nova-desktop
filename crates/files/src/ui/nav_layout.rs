@@ -6,7 +6,7 @@ use super::nav_pins::NAV;
 pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;
-    let (top, status) = (bar_height(nav) + chrome_height(cw), sc(STATUS_H));
+    let (top, status) = (bar_height(nav) + chrome_height(), sc(STATUS_H));
     let (mut nc_w, mut rest, mut old_client_w) = (0, 0, 0);
     if !main_list.is_null() {
         let mut wr: RECT = std::mem::zeroed();
@@ -41,6 +41,8 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     // bits, fix the column, then paint it once.
     if live && !active_list.is_null() { SendMessageW(active_list, WM_SETREDRAW, 0, 0); }
     if !main_list.is_null() && new_client_w < old_client_w { fit_browser_columns_w(main_list, new_client_w); }
+    let page = home::place(lx, top, new_list_w, h); // the tiles of Home above the list
+    let (ltop, lh) = (top + page, (h - page).max(0));
     let list_flags = SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 };
     let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32) + (!side.is_null() as i32);
     let mut hdwp = BeginDeferWindowPos(count);
@@ -50,18 +52,20 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
             hdwp = DeferWindowPos(hdwp, side, ptr::null_mut(), cw - dw, top, dw, h, SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 });
         }
         if !hdwp.is_null() && !main_list.is_null() {
-            hdwp = DeferWindowPos(hdwp, main_list, ptr::null_mut(), lx, top, new_list_w, h, list_flags);
+            hdwp = DeferWindowPos(hdwp, main_list, ptr::null_mut(), lx, ltop, new_list_w, lh, list_flags);
         }
         if !hdwp.is_null() && !glist.is_null() {
-            hdwp = DeferWindowPos(hdwp, glist, ptr::null_mut(), lx, top, new_list_w, h, list_flags);
+            hdwp = DeferWindowPos(hdwp, glist, ptr::null_mut(), lx, ltop, new_list_w, lh, list_flags);
         }
         if !hdwp.is_null() { EndDeferWindowPos(hdwp); }
     } else {
         MoveWindow(nav, 0, top, nw, h, 1);
         if !side.is_null() { MoveWindow(side, cw - dw, top, dw, h, 1); }
-        if !main_list.is_null() { MoveWindow(main_list, lx, top, new_list_w, h, 1); }
-        if !glist.is_null() { MoveWindow(glist, lx, top, new_list_w, h, 1); }
+        if !main_list.is_null() { MoveWindow(main_list, lx, ltop, new_list_w, lh, 1); }
+        if !glist.is_null() { MoveWindow(glist, lx, ltop, new_list_w, lh, 1); }
     }
+    // Where the rows of the pane stand depends on its height.
+    if !live { InvalidateRect(nav, ptr::null(), 0); }
     // A height change or a pane can add/remove the scrollbar. Refit to
     // the actual client, even if the predicted width did not change.
     if !main_list.is_null() { fit_browser_columns(main_list); }
@@ -87,7 +91,7 @@ pub(crate) unsafe fn relayout_pane(h: HWND) {
 /// Chrome on top, the pane on the left (hidden when the window is narrow), the list takes the rest.
 pub unsafe fn layout_children(cw: i32, ch: i32) {
     let chrome = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.tab));
-    MoveWindow(chrome, 0, bar_height(chrome), cw, chrome_height(cw), 1);
+    place_chrome(chrome, cw);
     layout_nav_and_list(cw, ch);
 }
 

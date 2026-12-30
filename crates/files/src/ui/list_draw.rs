@@ -195,7 +195,7 @@ pub(crate) unsafe fn fade_paint(list: HWND) -> bool {
         veil(f.frame.dc, rc(0, 0, w, h), t);
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(list, &mut ps);
-        BitBlt(dc, f.r.left, f.r.top, w, h, f.frame.dc, 0, 0, SRCCOPY);
+        winrust_common::backbuf::put(dc, f.r.left, f.r.top, w, h, f.frame.dc, 0, 0);
         EndPaint(list, &ps);
         EASING.with_borrow_mut(|e| { e.clear(); e.push(-1) });
         winrust_common::frames::next(list, ROW_TIMER);
@@ -295,7 +295,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let msg = if crate::listing::loading() {
                     t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", ar: "جارٍ التحميل…", pl: "Ładowanie…")
                 } else if SEARCHING.with_borrow(|s| s.is_some()) {
-                    if crate::finding::search_live() {
+                    if recent() && !crate::finding::search_live() {
+                        t!("Здесь появятся файлы, которые вы откроете", "Files you open will show up here")
+                    } else if crate::finding::search_live() {
                         t!("Поиск…", "Searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "Procurando…", zh: "正在搜索…", es: "Buscando…", de: "Suche…", fr: "Recherche en cours…", tr: "Aranıyor…", tw: "搜尋中…", ko: "검색 중…", uk: "Пошук…", pl: "Wyszukiwanie…")
                     } else {
                         t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено", pl: "Nic nie znaleziono")
@@ -358,7 +360,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 // a copied file waiting to be pasted: a thin accent outline round the row
                 fill(dc, pill, mix(base, pal().accent, 0.55), sc(10));
                 fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), card, sc(10) - 2);
-            } else if bg != base { fill(dc, pill, bg, sc(10)); }
+            } else if bg != base { fill_clear(dc, pill, bg, sc(20)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
             let (_, cw, himl, iw, ih) = get_metrics();
@@ -366,7 +368,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
             let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
             if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
-            else if icon_seen { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
+            else if icon_seen { crate::signs::draw(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2); }
             // all of it, not only its picture
             let faint = |c: u32| if clip == clipcue::CUT { mix(card, c, 0.5) } else { c };
             let (f_name, f_det) = list_fonts();
@@ -386,7 +388,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 // how full the drive is, right of its free space; a column too narrow for both keeps the number
                 let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
                 if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
-                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
+                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(2), right, mid - sc(2) + sc(4)), card, cap);
                 }
             }
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };

@@ -120,7 +120,7 @@ pub fn file_manager() -> Option<PathBuf> {
 
 /// Redirect Windows Explorer entry points only while the replacement is enabled.
 pub fn replacement_file_manager() -> Option<PathBuf> {
-    (reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)).then(file_manager).flatten()
+    (reg::get_dword(r"HKCU\Software\Nova Desktop\Shell", "ReplaceExplorer") == Some(1)).then(file_manager).flatten()
 }
 
 /// "Show in folder": opens `path`'s folder with the file selected in the installed rust-explorer, else in Windows Explorer.
@@ -399,7 +399,7 @@ mod tests {
             std::env::remove_var("WINRUST_TEST_BOGUS_PD");
             std::env::remove_var("WINRUST_TEST_BOGUS_WIN");
             std::env::remove_var("WINRUST_TEST_ROOT");
-            std::env::remove_var("WINRUST_SHORTCUTS");
+            std::env::remove_var("NOVA_SHORTCUTS");
             std::env::remove_var("APPDATA");
         }
         assert_eq!(std::env::var_os("ProgramFiles").as_deref(), Some(bogus_pf.as_os_str()));

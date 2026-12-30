@@ -1,4 +1,4 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: in three blocks, one at each end of the bar and one in the middle of the screen.
 
 use crate::{rect, Rect};
 
@@ -15,42 +15,42 @@ pub struct Placed<K> {
     pub w: f32,
 }
 
-/// A row of islands, centred as a whole.
-pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
-    let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
-    let mut x = ((width - total) / 2.0).round();
-    let mut out = Vec::with_capacity(items.len());
-    for i in items {
-        out.push(Placed { kind: i.kind, x, w: i.w });
-        x += i.w + gap;
+/// Three blocks: at the left end, in the middle of the screen, and at the right end. `between` is the room two
+/// neighbours of one block keep. The middle one gives way when it would come closer than `gap` to another.
+pub fn blocks<K: Copy>(items: &[Vec<Item<K>>; 3], width: f32, gap: f32, margin: f32, between: impl Fn(K, K) -> f32) -> Vec<Placed<K>> {
+    let long = |v: &[Item<K>]| v.iter().map(|i| i.w).sum::<f32>() + v.windows(2).map(|p| between(p[0].kind, p[1].kind)).sum::<f32>();
+    let [left, middle, right] = [0, 1, 2].map(|i| long(&items[i]));
+    let next_to = |w: f32| if w > 0.0 { margin + w + gap } else { margin };
+    let (from, to) = (next_to(left), width - next_to(right) - middle);
+    let starts = [margin, ((width - middle) / 2.0).round().min(to.floor()).max(from), (width - margin - right).round()];
+    let mut out = vec![];
+    for (v, mut x) in items.iter().zip(starts) {
+        for (n, i) in v.iter().enumerate() {
+            if n > 0 {
+                x += between(v[n - 1].kind, i.kind);
+            }
+            out.push(Placed { kind: i.kind, x, w: i.w });
+            x += i.w;
+        }
     }
     out
 }
 
-/// One island of a row takes a different width and the others make room for it. `hold` says which
-/// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
-pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
-    let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
-    let (old, last) = (row[at], (width - margin - w).max(margin));
-    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
-    let mut out = vec![new];
-    let mut x = new.x;
-    for p in row[..at].iter().rev() {
-        x -= gap + p.w;
-        if x < margin {
-            break;
-        }
-        out.insert(0, Placed { x, ..*p });
-    }
-    let mut x = new.x + new.w + gap;
-    for p in &row[at + 1..] {
-        if x + p.w > width - margin {
-            break;
-        }
-        out.push(Placed { x, ..*p });
-        x += p.w + gap;
-    }
-    out
+/// Where something dragged along the bar goes: the block, and the place in it. `there` are the other things of each block,
+/// with their left edge and width, or nothing for those that cannot be seen.
+pub fn drop_place(there: &[Vec<Option<(f32, f32)>>; 3], width: f32, x: f32) -> (usize, usize) {
+    let far = |b: &usize| {
+        let seen = || there[*b].iter().flatten();
+        // An empty block is where it would begin.
+        let empty = [0.0, width / 2.0, width][*b];
+        let from = seen().map(|i| i.0).reduce(f32::min).unwrap_or(empty);
+        let to = seen().map(|i| i.0 + i.1).reduce(f32::max).unwrap_or(empty);
+        (from - x).max(x - to).max(0.0)
+    };
+    let block = (0..3).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+    // Right behind the last one the pointer has passed.
+    let at = there[block].iter().rposition(|i| i.is_some_and(|(l, w)| l + w / 2.0 < x)).map_or(0, |n| n + 1);
+    (block, at)
 }
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
@@ -126,35 +126,42 @@ mod tests {
     fn it(k: char, w: f32) -> Item<char> {
         Item { kind: k, w }
     }
-    fn even(p: &[Placed<char>]) -> bool {
-        p.windows(2).all(|w| (w[1].x - w[0].x - w[0].w - 8.0).abs() < 1e-3)
+    /// Only the pill, `p`, keeps a distance.
+    fn put(items: [&[Item<char>]; 3], width: f32) -> Vec<Placed<char>> {
+        blocks(&items.map(|v| v.to_vec()), width, 8.0, 8.0, |a, b| if a == 'p' || b == 'p' { 8.0 } else { 0.0 })
     }
     #[test]
-    fn the_row_is_centred_whatever_is_in_it() {
-        for items in [vec![it('p', 230.0)], vec![it('s', 232.0), it('p', 230.0), it('a', 346.0), it('i', 96.0)], vec![it('p', 200.0), it('a', 300.0)]] {
-            let p = row(&items, 1920.0, 8.0);
-            let last = p.last().unwrap();
-            assert!(even(&p) && p.len() == items.len(), "{p:?}");
-            assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
+    fn the_middle_is_the_middle_of_the_screen_whatever_is_beside_it() {
+        for left in [&[][..], &[it('t', 42.0)], &[it('t', 42.0), it('c', 150.0), it('p', 230.0)]] {
+            let p = put([left, &[it('a', 346.0)], &[it('s', 232.0)]], 1920.0);
+            let at = |k| p.iter().find(|x| x.kind == k).unwrap();
+            assert_eq!((at('a').x, at('s').x + at('s').w), (787.0, 1912.0), "{p:?}");
+            assert!(left.is_empty() || p[0].x == 8.0);
         }
     }
     #[test]
-    fn neighbours_step_back_from_the_one_that_grows() {
-        let r = row(&[it('s', 200.0), it('p', 200.0), it('a', 300.0)], 1200.0, 8.0);
-        let p = grow(&r, 'p', 400.0, 0.5, 1200.0, 8.0, 8.0);
-        assert!(even(&p) && p.len() == 3);
-        assert_eq!(p[1].x + 200.0, r[1].x + 100.0, "it stays over the same place");
-        // The one at the end grows outwards and nobody has to move.
-        let p = grow(&r, 's', 300.0, 1.0, 1200.0, 8.0, 8.0);
-        assert_eq!((p[0].x + p[0].w, p[1], p[2]), (r[0].x + r[0].w, r[1], r[2]));
+    fn a_block_is_one_piece_and_the_pill_stands_apart() {
+        let p = put([&[it('t', 40.0), it('c', 100.0), it('p', 200.0), it('m', 90.0)], &[], &[]], 1920.0);
+        assert_eq!(p.iter().map(|p| p.x).collect::<Vec<_>>(), [8.0, 48.0, 156.0, 364.0]);
     }
     #[test]
-    fn what_grows_stays_on_the_screen() {
-        let r = row(&[it('w', 100.0), it('s', 200.0), it('p', 200.0), it('a', 300.0)], 1000.0, 8.0);
-        let p = grow(&r, 's', 400.0, 1.0, 1000.0, 8.0, 8.0);
-        assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
-        assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
-        assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    fn what_is_dragged_goes_where_the_pointer_is() {
+        // A long block on the right, and one on the left with something in it that cannot be seen.
+        let there = [vec![None, Some((8.0, 200.0))], vec![Some((600.0, 200.0))], vec![Some((880.0, 135.0)), Some((1015.0, 150.0)), Some((1165.0, 363.0))]];
+        let at = |x| drop_place(&there, 1536.0, x);
+        assert_eq!((at(950.0), at(1100.0), at(1530.0)), ((2, 1), (2, 2), (2, 3)), "it stays in its block, wherever that reaches");
+        assert_eq!((at(100.0), at(150.0), at(500.0)), ((0, 0), (0, 2), (1, 0)));
+        // Alone in its block it does not leave it for a small step.
+        let alone = [vec![None], vec![Some((800.0, 300.0))], vec![]];
+        assert_eq!((drop_place(&alone, 1920.0, 1700.0), drop_place(&alone, 1920.0, 1200.0), drop_place(&alone, 1920.0, 60.0)), ((2, 0), (1, 1), (0, 0)));
+    }
+    #[test]
+    fn blocks_never_lie_on_each_other() {
+        // Too long on the right for the middle to stay there.
+        let p = put([&[it('t', 40.0)], &[it('a', 300.0)], &[it('s', 500.0)]], 1000.0);
+        assert_eq!(p.iter().map(|p| p.x).collect::<Vec<_>>(), [8.0, 184.0, 492.0]);
+        let p = put([&[it('t', 400.0)], &[it('a', 300.0)], &[it('s', 200.0)]], 1000.0);
+        assert_eq!(p[1].x, 416.0);
     }
     #[test]
     fn overflow_keeps_room_for_more() {

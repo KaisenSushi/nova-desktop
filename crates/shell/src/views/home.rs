@@ -1,5 +1,6 @@
 //! The pill's main panel: music, timer, things kept, the day.
 use super::bar::{greeting, music_color};
+use smooth_core::config::{Island, Shows};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -38,13 +39,23 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+/// The player and the timer: always, or while the greeting tells of them. A timer that runs can always be stopped.
+fn shows_media(st: &State) -> bool {
+    st.track.is_some() && (st.cfg.home.media || greets_with(st, Shows::Music))
+}
+fn shows_timer(st: &State) -> bool {
+    st.cfg.home.timer || st.timer.is_some() || greets_with(st, Shows::Timer)
+}
+pub fn greets_with(st: &State, what: Shows) -> bool {
+    st.cfg.bar.has(Island::Pill) && (st.cfg.bar.shows == what || st.cfg.bar.shows == Shows::Everything)
+}
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
+    if shows_media(st) {
         y += 116.0 + 10.0;
     }
-    if h.timer {
+    if shows_timer(st) {
         y += timer_height(st) + 10.0;
     }
     if tab(st).is_some() {
@@ -74,11 +85,11 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
+    if shows_media(st) {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if h.timer {
+    if shows_timer(st) {
         timer(ui, a.cut_top(timer_height(st)));
         a.cut_top(10.0);
     }
@@ -363,11 +374,11 @@ pub fn body(ui: &mut Ui) {
                 super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+                r.cut_right(6.0);
+                ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
                 if i.pinned {
                     ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
                 }
-                r.cut_right(6.0);
-                ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
                 r.cut_right(8.0);
                 if sub.is_empty() {
                     ui.text(&title, r, 13.0, 400, c.text);
@@ -405,9 +416,12 @@ pub fn body(ui: &mut Ui) {
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+                if ui.p.height(&body, 12.0, 400, r.w) < 24.0 {
+                    r.y += 6.0; // one line only
+                }
                 ui.right(&ago(st, n.at), rect(r.right() - 66.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
                 ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 70.0, 20.0), 13.0, 600, c.text);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
         }
@@ -431,7 +445,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     ui.spot(t.inset(0.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
     // As much room before the name as after the arrow.
     let mut t = t.inset(10.0, 0.0);
-    ui.p.icon(g::DOWN, t.cut_right(10.0), 10.0, c.dim);
+    ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(10.0), 10.0, c.dim);
     ui.text(&title, t, 14.0, 600, c.text);
 
     let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);

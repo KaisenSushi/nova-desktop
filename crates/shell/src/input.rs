@@ -2,6 +2,7 @@
 use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::views::widgets::PREVIEW;
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
@@ -162,7 +163,7 @@ impl App {
                         // An earlier press does not count.
                         util::pressed(VK_ESCAPE);
                         self.grab = Grab::Window;
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: ((px - r.x) * PREVIEW.0 / r.w, (py - r.y) * PREVIEW.1 / r.h), home, to: None });
                         self.haul();
                     }
                     _ => {}
@@ -277,6 +278,9 @@ impl App {
         if hit != self.hover {
             return self.point(n, Some((x, y)));
         }
+        if self.peek.is_some() {
+            self.look_at(self.previewed());
+        }
         if let Some((_, slot, place)) = hit {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
         }
@@ -288,6 +292,7 @@ impl App {
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
+        self.peek_at();
         let windows = match &spot {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
@@ -299,7 +304,8 @@ impl App {
                 // From one app to the next without waiting.
                 (Some(_), Some(What::Windows(_))) => {
                     self.cancel(Tick::Unhover);
-                    self.after(Tick::Tip, 60);
+                    self.show_tip();
+                    return;
                 }
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
@@ -310,8 +316,43 @@ impl App {
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && self.shown.panel.is_none() {
+            // Shorter than for a name: whoever stops at an app with windows wants to see them.
+            self.after(Tick::Tip, if calling { rest } else { 300 });
+        } else if windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
+        }
+    }
+    /// The window whose preview is under the pointer now. Not remembered: a page can turn below a pointer that stands still.
+    pub fn previewed(&self) -> Option<isize> {
+        let (win, Slot::Pop, Some(place)) = self.hover? else { return None };
+        let n = self.index(win).filter(|_| self.st.cfg.bar.peek && matches!(self.panel(), Some(What::Windows(_))))?;
+        match self.screens[n].spot(Slot::Pop, place)?.0.act {
+            Act::Window(h) | Act::CloseWindow(h) => Some(h),
+            _ => None,
+        }
+    }
+    /// Pointing at a preview shows the window itself after a moment, and the next one at once.
+    fn peek_at(&mut self) {
+        let on = self.previewed();
+        self.cancel(Tick::Peek);
+        if self.peek.is_none() {
+            if on.is_some() {
+                self.after(Tick::Peek, 400);
+            }
+        } else if on.is_none() && matches!(self.hover, Some((_, Slot::Pop, _))) {
+            // Between two of them, most likely on the way to the other.
+            self.after(Tick::Peek, 150);
+        } else {
+            self.look_at(on);
+        }
+    }
+    pub fn look_at(&mut self, h: Option<isize>) {
+        if self.peek != h {
+            self.peek = h;
+            for s in &mut self.screens {
+                s.look_at(h, self.motion);
+            }
         }
     }
     fn hide_tip(&mut self) {
@@ -366,7 +407,12 @@ impl App {
             // The menu was in the way of whatever is under it: this click only closed it.
             return;
         }
-        let Some((slot, place)) = hit else { return };
+        let Some((slot, place)) = hit else {
+            if button == Button::Right && self.screens[n].on_strip(&self.st, x, y) {
+                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            }
+            return;
+        };
         if slot == Slot::Sheet && place.is_none() && button == Button::Left
             && matches!(self.panel(), Some(What::Settings(_)))
         {
@@ -400,7 +446,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
+        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_))) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -605,8 +651,9 @@ impl App {
                 }
             }
             Slide::Tint => self.set_tint(0.3 + 0.65 * v),
-            Slide::WorkAreaGap => self.set(|c| c.bar.work_area_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
             Slide::EdgeGap => self.set(|c| c.bar.edge_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
+            Slide::PanelCorners => self.set(|c| c.bar.panel_corners = (f32::from(Bar::PANEL_CORNERS_MAX) * v).round() as u8),
+            Slide::Corners => self.set(|c| c.bar.corners = (f32::from(Bar::CORNERS_MAX) * v).round() as u8),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -647,16 +694,17 @@ impl App {
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
+        // What only came up above the bar has no place on it.
+        if !self.st.cfg.bar.has(i) {
+            return;
+        }
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
-        order.retain(|o| *o != i);
-        let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
-        order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        let s = &self.screens[n];
+        let there = self.st.cfg.bar.blocks().map(|v| v.iter().filter(|o| **o != i).map(|o| s.island(*o).map(|r| (r.x, r.w))).collect());
+        let (block, at) = smooth_core::layout::drop_place(&there, s.ctx.w, x);
+        if self.st.cfg.bar.place(i) != Some((block, at)) {
+            self.set(|c| c.bar.put(i, block, at));
         }
     }
 
@@ -680,6 +728,15 @@ impl App {
             let at = self.keyboard();
             return self.act(Act::TimerPick(step * delta.signum() as i64), at);
         }
+        if slot == Slot::Pop && matches!(self.panel(), Some(What::Windows(_))) {
+            self.turned += delta;
+            let steps = self.turned / 120;
+            if steps != 0 {
+                self.turned -= steps * 120;
+                self.more_previews(-steps as isize);
+            }
+            return;
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -698,6 +755,16 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    pub fn more_previews(&mut self, by: isize) {
+        let Some(Panel { what: What::Windows(id), monitor, .. }) = &self.shown.panel else { return };
+        let Some(ctx) = self.screens.iter().find(|s| s.m.id == *monitor).map(|s| s.ctx) else { return };
+        let now = crate::views::widgets::strip(&self.st, ctx, id);
+        let to = now.page.saturating_add_signed(by).min(now.pages - 1);
+        if to != now.page {
+            self.st.preview_page = to;
+            self.dirty |= topic::VIEW;
+        }
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -923,16 +990,9 @@ impl App {
             }
             VK_RETURN if self.focus.is_none() => {
                 if searching {
-                    let hit = self.st.results.get(self.st.selected).cloned();
-                    if let Some(h) = hit {
-                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_) | Act::Run(_, true))).map(|m| m.2.clone());
-                        self.act(admin.unwrap_or(h.act), self.keyboard());
-                    }
+                    self.choose_result(ctrl, self.keyboard());
                 } else if let Some(f) = self.st.field {
                     self.submit(f);
-                } else if let Some(What::Welcome(n)) = self.panel() {
-                    let next = if *n < 2 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
-                    self.act(next, self.keyboard());
                 }
                 return;
             }
@@ -963,7 +1023,7 @@ impl App {
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
-        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
+        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill).or_else(|| s.island(Island::Status))).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
@@ -971,7 +1031,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
+        Some((n, slot?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -1149,7 +1209,6 @@ impl App {
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Files => self.act(Act::Files, self.keyboard()),
-            Key::Tasks => self.act(Act::Tasks, self.keyboard()),
             Key::DeskMenu(x, y) => crate::parts::on_desktop(1, x, y),
             Key::DeskNear => crate::parts::on_desktop(0, 0, 0),
             Key::DeskKey => crate::parts::on_desktop(2, 0, 0),
@@ -1234,7 +1293,7 @@ impl App {
                 return wins::snap(wins::foreground(), dir, k == VK_UP);
             }
             VK_S if shift => {
-                if self.st.general().smooth_snip.unwrap_or(self.st.permanent.active) { return crate::snip::start(self); }
+                if self.st.general().smooth_snip { return crate::snip::start(self); }
                 return util::thread("snip", || { util::run("ms-screenclip:", "", false); });
             }
             VK_G => "ms-gamebar:",
@@ -1242,8 +1301,9 @@ impl App {
             VK_P => "DisplaySwitch.exe",
             VK_E => {
                 let own = self.st.general().own_files;
-                return util::thread("open", move || crate::parts::open(true, own));
+                return util::thread("open", move || crate::parts::open(own));
             }
+            VK_R if self.st.cfg.general.own_run => return self.act(Act::RunBox, self.keyboard()),
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {
@@ -1380,7 +1440,9 @@ impl App {
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
                 let screen = &self.screens[n];
                 let hit = screen.hit(&self.st, x, y);
-                let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
+                // Without a greeting the clock opens the home panel.
+                let home = if self.st.cfg.bar.has(Island::Pill) { Island::Pill } else { Island::Status };
+                let on_pill = matches!(hit, Some((Slot::Bar(i), _)) if i == home);
                 use crate::app::DragTarget;
                 let (l,t,r,b) = screen.area(&self.st);
                 let target = if hit.is_none() && (l..r).contains(&sx) && (t..b).contains(&sy) { Some(DragTarget::Desktop(screen.m.id)) } else { hit.and_then(|(slot, place)| {
@@ -1399,7 +1461,7 @@ impl App {
                 }
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
+                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(home)) {
                         self.open_soft(What::Home, m, r);
                     }
                 }

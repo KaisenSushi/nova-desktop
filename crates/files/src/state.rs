@@ -138,8 +138,8 @@ pub(crate) fn concealed(attributes: u32, show_hidden: bool, show_system: bool) -
     hidden && !(show_hidden && (show_system || !system))
 }
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
-pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
-pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
+pub(crate) const TAB_MAGIC: usize = 0x4E56_5441; // WM_COPYDATA's dwData for it
+pub(crate) const TAB_MOVE_MAGIC: usize = 0x4E56_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
 
 pub(crate) fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());

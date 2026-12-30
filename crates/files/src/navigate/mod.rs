@@ -7,7 +7,8 @@ const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
 
 /// Back / forward along the visited-folder trail. Search results are not on it: from them Back leads to the folder they cover.
 pub(super) fn nav(h: HWND, back: bool) {
-    if back && ui::searching() { return go(h, cur_dir()); }
+    // out of a search to where it began: that may be Home, which looks like one
+    if back && ui::searching() && !ui::recent() { return go(h, listing::place()); }
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);
@@ -260,7 +261,7 @@ mod tabs;
 mod typed; pub(super) use typed::typed_path;
 mod view;
 pub(super) use closed::{Closed, tab_open_front, tab_put_back, tab_reopen};
-pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select, tab_show};
+pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_home, tab_move, tab_open, tab_select, tab_show};
 pub(super) use view::{apply_folder_view, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]

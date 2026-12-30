@@ -7,7 +7,9 @@ use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
 pub mod g {
-    //! Glyphs of Segoe Fluent Icons.
+    //! Glyphs of Segoe Fluent Icons, drawn by Nova: `icons.txt` in the crate `shapes`.
+    pub use smooth_core::icons::{REGISTRY, TASKS};
+    pub const EXPLORER: char = '\u{EC50}';
     pub const SETTINGS: char = '\u{E713}';
     pub const SEARCH: char = '\u{E721}';
     pub const REFRESH: char = '\u{E72C}';
@@ -52,6 +54,7 @@ pub mod g {
     pub const TIMER: char = '\u{E916}';
     pub const CLOCK: char = '\u{E823}';
     pub const CPU: char = '\u{E950}';
+    pub const GPU: char = '\u{E7F4}';
     pub const MEMORY: char = '\u{EEA0}';
     pub const DISK: char = '\u{EDA2}';
     pub const NETWORK: char = '\u{E968}';
@@ -85,7 +88,6 @@ pub mod g {
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
     pub const PICKER: char = '\u{EF3C}';
-    pub const ACCESS: char = '\u{E776}';
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
@@ -142,8 +144,10 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// Nova's own icon for a part of Windows.
+    Sign(char),
     /// The mark of Start.
-    Mark,
+    Mark(smooth_core::config::Mark),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -151,7 +155,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Sign(a), Drawn::Sign(b)) => a == b,
+            (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
             _ => false,
         }
     }
@@ -202,6 +207,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
+        p.highlight(st.pal.text, st.pal.accent);
         Ui { p, st, c: st.pal, out: Out::default(), ctx }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
@@ -244,7 +250,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.out.spots.last_mut().unwrap()
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
-        self.sign(glyph, r, 15.0, self.c.dim);
+        self.sign(glyph, r, 16.0, self.c.dim);
         self.spot(r, label, r.h / 2.0, act)
     }
     /// An icon in the middle of the highlight that `r` gets under the pointer.
@@ -267,11 +273,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         let q = (r.h / 2.0).min(14.0);
         self.p.fill(r, q, bg);
         match glyph {
-            Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
+            Some(gl) if label.is_empty() => self.p.icon(gl, r, 16.0, fg),
             Some(gl) => {
                 let w = self.p.measure(label, 13.0, 600) + 22.0;
                 let mut row = r.center(w.min(r.w - 12.0), r.h);
-                self.p.icon(gl, row.cut_left(16.0), 14.0, fg);
+                self.p.icon(gl, row.cut_left(16.0), 15.0, fg);
                 row.cut_left(6.0);
                 self.text(label, row, 13.0, 600, fg);
             }
@@ -322,7 +328,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(r, (r.h / 2.0).min(if f == Field::Search { 19.0 } else { 14.0 }), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
-            self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
+            self.p.icon(gl, a.cut_left(18.0), 16.0, self.c.dim);
             a.cut_left(8.0);
         }
         let s = self.spot(r, placeholder, 14.0, Act::Field(f));
@@ -339,7 +345,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
         let shown = mask(if on { t.display_text() } else { t.text.clone() });
         if shown.is_empty() {
-            self.text(placeholder, a, size, 400, self.c.faint);
+            // beside the caret, not under it
+            self.text(placeholder, a.offset(if on { 3.0 } else { 0.0 }, 0.0), size, 400, self.c.faint);
         }
         let x = |at: usize| {
             let prefix: String = shown.chars().take(at).collect();
@@ -380,6 +387,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::App(k) if self.st.sign(k).is_some() => self.p.icon(self.st.sign(k).unwrap_or(g::APPS), r, r.h, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
@@ -419,14 +427,36 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
-        Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+        Drawn::Sign(g) => {
+            p.highlight(c.text, c.accent);
+            p.icon(*g, r, r.h, c.text);
+        }
+        Drawn::Mark(smooth_core::config::Mark::Nova) => logo(p, r, c.text),
+        Drawn::Mark(smooth_core::config::Mark::Windows) => {
+            // Four squares, a little smaller than the pictures of the apps beside them.
+            let side = r.w.min(r.h) * 0.74;
+            let gap = side * 0.07;
+            let q = (side - gap) / 2.0;
+            let (x, y) = (r.cx() - side / 2.0, r.cy() - side / 2.0);
+            for (i, j) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                p.fill(rect(x + i * (q + gap), y + j * (q + gap), q, q), side * 0.045, c.text);
             }
         }
+    }
+}
+
+/// The logo of Nova, as wide as `r`: `nova-logo.svg`, in units of that drawing.
+pub fn logo(p: &Painter, r: Rect, col: Color) {
+    const SIZE: (f32, f32) = (299.9, 208.0);
+    const PARTS: [&[(f32, f32)]; 3] = [
+        &[(62.5, 0.0), (143.8, 0.0), (206.2, 208.0), (122.9, 208.0), (78.5, 60.0), (44.6, 60.0)],
+        &[(41.91, 68.3), (72.19, 68.3), (91.0, 131.0), (67.9, 208.0), (0.0, 208.0)],
+        &[(232.4, 0.0), (299.9, 0.0), (237.55, 208.0), (214.9, 208.0), (192.45, 133.17)],
+    ];
+    let k = (r.w / SIZE.0).min(r.h / SIZE.1);
+    let (x, y) = (r.cx() - SIZE.0 * k / 2.0, r.cy() - SIZE.1 * k / 2.0);
+    for part in PARTS {
+        p.polygon(&part.iter().map(|q| (x + q.0 * k, y + q.1 * k)).collect::<Vec<_>>(), 0.0, col);
     }
 }
 

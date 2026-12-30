@@ -17,6 +17,9 @@ enum Wish {
     Open(String),
     /// Explorer as a helper of Windows for something that needs no window.
     Nothing,
+    /// The window of the Control Panel and of other places that are no folders: only Explorer has it, and it does not become
+    /// the desktop for that.
+    Host,
 }
 
 /// The next word, which may be in quotes, and what comes after it.
@@ -53,6 +56,7 @@ fn read(rest: &str) -> Wish {
         let after = r[end..].trim_start_matches([',', ' ']);
         match flag.as_str() {
             "select" => select = true,
+            "factory" if after.starts_with('{') => return Wish::Host,
             "factory" | "embedding" | "idlist" => return Wish::Nothing,
             _ => {}
         }
@@ -84,7 +88,7 @@ pub fn asked() {
         return;
     }
     // Something we open may ask for Explorer in turn. That ends here, or it would never end.
-    const HOPS: &str = "SMOOTH_HOPS";
+    const HOPS: &str = "NOVA_HOPS";
     let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
     let hops = hops(&std::env::var(HOPS).unwrap_or_default(), now);
     unsafe { std::env::set_var(HOPS, format!("{} {now}", hops + 1)) };
@@ -100,6 +104,7 @@ pub fn asked() {
             Some(Place::Computer) => drop(ours(FILES)),
             None => open(&what),
         },
+        Wish::Host => drop(real(rest)),
         Wish::Nothing => {}
     }
 }
@@ -122,7 +127,7 @@ pub fn ours(args: &str) -> bool {
 /// Explorer itself, past the place we have taken.
 pub fn real(args: &str) -> bool {
     let exe = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
-    rtaskmgr_win32::past_ifeo(&exe, format!("\"{exe}\" {args}").trim_end())
+    crate::start::past_ifeo(&exe, format!("\"{exe}\" {args}").trim_end()).is_ok()
 }
 
 enum Place {
@@ -158,7 +163,7 @@ fn place(address: &str) -> Option<Place> {
 mod tests {
     use super::*;
     fn wish(rest: &str) -> Wish {
-        let line = format!(r#""C:\Program Files\Smooth\smooth-shell.exe" --intercept-explorer "C:\Windows\explorer.exe" {rest}"#);
+        let line = format!(r#""C:\Program Files\Nova Desktop\nova-shell.exe" --intercept-explorer "C:\Windows\explorer.exe" {rest}"#);
         read(told(&line).unwrap())
     }
     #[test]
@@ -176,7 +181,8 @@ mod tests {
         assert_eq!(wish(r#""D:\""#), folder(r"D:\"));
         assert_eq!(wish(r"D:"), folder(r"D:\"));
         assert_eq!(wish(r"\\server\share\"), folder(r"\\server\share"));
-        assert_eq!(wish(r"/factory,{75dff2b7-6936-4c06-a8bb-676a7b00b24b} -Embedding"), Wish::Nothing);
+        assert_eq!(wish(r"/factory,{75dff2b7-6936-4c06-a8bb-676a7b00b24b} -Embedding"), Wish::Host);
+        assert_eq!(wish("/factory"), Wish::Nothing);
         assert_eq!(wish("-Embedding"), Wish::Nothing);
         assert_eq!(wish("/NOUACCHECK"), Wish::Files);
         for a in ["https://example.com/a?b=c,d", "ms-settings:display", r"shell:AppsFolder\X!App", "::{645FF040-5081-101B-9F08-00AA002F954E}"] {
@@ -196,7 +202,7 @@ mod tests {
         assert_eq!(told(r#""x.exe" --intercept-explorer explorer.exe C:\a"#), Some(r"C:\a"));
         assert_eq!(told(r#""x.exe" --intercept-explorer C:\Windows\Explorer.EXE"#), Some(""));
         assert_eq!(told(r#""x.exe" --intercept-explorer"#), None);
-        assert_eq!(told(r#""x.exe" --files explorer.exe"#), None);
+        assert_eq!(told(r#""x.exe" --nova-files explorer.exe"#), None);
     }
     #[test]
     fn places_have_names() {

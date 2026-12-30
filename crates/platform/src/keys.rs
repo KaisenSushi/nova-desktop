@@ -41,8 +41,6 @@ pub enum Key {
     Mute,
     /// Win+E.
     Files,
-    /// Ctrl+Shift+Esc.
-    Tasks,
     /// A right click on the desktop, at this point of the screen.
     DeskMenu(i32, i32),
     /// The pointer has come to the desktop: its menu may be wanted soon.
@@ -60,6 +58,8 @@ pub enum Key {
 
 /// Handle standalone Win while leaving Win combinations to Windows.
 pub static SMOOTH_SNIP: AtomicBool = AtomicBool::new(false);
+/// Print Screen opens the snipping tool, as it does in Windows unless that is switched off there.
+pub static PRINT: AtomicBool = AtomicBool::new(false);
 pub fn mark_snip() { SNIP.store(unsafe { GetTickCount64() }, Relaxed); }
 pub static SETTINGS_KEY: AtomicU32 = AtomicU32::new(0);
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
@@ -68,9 +68,8 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
-/// Our own file manager and task manager answer their keys.
+/// Our own file manager answers its key.
 pub static FILES: AtomicBool = AtomicBool::new(false);
-pub static TASKS: AtomicBool = AtomicBool::new(false);
 pub static FIND: AtomicBool = AtomicBool::new(false);
 /// Our menu on the desktop, and our copying.
 pub static DESK: AtomicBool = AtomicBool::new(false);
@@ -80,6 +79,8 @@ pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 pub static HOST: AtomicIsize = AtomicIsize::new(0);
 /// Set in the helper only: the shell's window.
 static ABOVE: AtomicIsize = AtomicIsize::new(0);
+/// Always off. A helper of an earlier version still reads its place among the bits: there it took Ctrl+Shift+Esc.
+static UNUSED: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -153,7 +154,6 @@ struct On {
     clips: bool,
     notes: bool,
     files: bool,
-    tasks: bool,
     find: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
@@ -323,9 +323,6 @@ impl Machine {
         if on.win && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
             return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Win) };
         }
-        if on.tasks && v == VK_ESCAPE && !self.win && !self.alt && self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
-            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Tasks) };
-        }
         // Not with AltGr, which comes with Ctrl: there it writes a space that does not break.
         if on.find && v == VK_SPACE && self.alt && !on.switching && !self.win && !self.shift && ![VK_RMENU, VK_LCONTROL, VK_RCONTROL].iter().any(|k| self.down[k.0 as usize]) {
             self.alt_kept = true;
@@ -334,6 +331,9 @@ impl Machine {
         if on.switching && self.alt {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
+        }
+        if vk == VK_SNAPSHOT.0 && !self.win && !self.alt && !self.shift && ![VK_LCONTROL, VK_RCONTROL].iter().any(|k| self.down[k.0 as usize]) && PRINT.load(Relaxed) {
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Native(0x53, true)) };
         }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
@@ -429,7 +429,6 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     files: FILES.load(Relaxed),
-                    tasks: TASKS.load(Relaxed),
                     find: FIND.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
@@ -482,14 +481,14 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 // Windows keeps the keys typed into a program that runs as administrator from everyone without the same
 // rights. A small helper that has them watches for those moments and passes on what the shell answers.
 
-const NOTE: PCWSTR = w!("SmoothKeys");
+const NOTE: PCWSTR = w!("NovaKeys");
 fn window(h: isize) -> HWND {
     HWND(h as _)
 }
 fn share(on: bool) {
     let h = HOST.load(Relaxed);
     if h != 0 {
-        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
+        let bits: usize = if on { ((SETTINGS_KEY.load(Relaxed) as usize & 3) << 10) | (PRINT.load(Relaxed) as usize) << 12 | [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &UNUSED, &SMOOTH_SNIP].iter().enumerate().map(|(i, b)| (b.load(Relaxed) as usize) << i).sum::<usize>() } else { 0usize };
         unsafe {
             let _ = SetPropW(window(h), NOTE, Some(HANDLE(bits as _)));
         }
@@ -517,7 +516,8 @@ fn ours_to_answer() -> bool {
         if high {
             let bits = GetPropW(window(host), NOTE).0 as usize;
             SETTINGS_KEY.store(((bits >> 10) & 3) as u32, Relaxed);
-            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &TASKS, &SMOOTH_SNIP].iter().enumerate() {
+            PRINT.store(bits >> 12 & 1 != 0, Relaxed);
+            for (i, b) in [&WIN, &ALT_TAB, &VOLUME, &CLIPS, &NOTES, &WIN_ONLY, &FILES, &FIND, &UNUSED, &SMOOTH_SNIP].iter().enumerate() {
                 b.store(bits >> i & 1 != 0, Relaxed);
             }
         }
@@ -525,7 +525,7 @@ fn ours_to_answer() -> bool {
     }
 }
 /// The helper: runs until the shell with this window ends.
-pub fn above(host: isize, message: u32, meanwhile: impl FnOnce(HANDLE)) {
+pub fn above(host: isize, message: u32) {
     let pid = crate::wins::pid(window(host));
     ABOVE.store(host, Relaxed);
     start(std::sync::Arc::new(move |k: Key| unsafe {
@@ -542,7 +542,6 @@ pub fn above(host: isize, message: u32, meanwhile: impl FnOnce(HANDLE)) {
     unsafe {
         if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
             let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
-            meanwhile(p);
             WaitForSingleObject(p, INFINITE);
         }
     }
@@ -567,7 +566,6 @@ impl Key {
             Key::Sound => (14, 0),
             Key::DeskNear | Key::DeskMenu(..) | Key::DeskKey | Key::DeskPaste | Key::DeskLook(_) | Key::DeskDismiss => (0, 0), // the desktop is no program with more rights
             Key::Files => (16, 0),
-            Key::Tasks => (17, 0),
             Key::Find => (18, 0),
             Key::SwitchOpen(back) => (19, back as isize),
             Key::Settings => (21, 0),
@@ -593,7 +591,6 @@ impl Key {
             21 => Key::Settings,
             15 => Key::Native((b >> 1) as u16, b & 1 != 0),
             16 => Key::Files,
-            17 => Key::Tasks,
             18 => Key::Find,
             19 => Key::SwitchOpen(b != 0),
             _ => return None,
@@ -699,7 +696,7 @@ fn desk_key(v: VIRTUAL_KEY, down: bool) -> bool {
     let plain = || down && ![VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(held);
     let ours = match v {
         VK_SPACE => plain() && unsafe { GetTickCount64() }.saturating_sub(LETTER.get()) > 1000,
-        VK_ESCAPE => plain() && unsafe { FindWindowW(windows_core::w!("RxLook"), windows_core::w!("desktop")) }.is_ok(),
+        VK_ESCAPE => plain() && unsafe { FindWindowW(windows_core::w!("NovaLook"), windows_core::w!("desktop")) }.is_ok(),
         VK_V => down && held(VK_CONTROL) && ![VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(held),
         VK_APPS => true,
         _ => false,
@@ -803,7 +800,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, tasks: false, find: false, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, files: false, find: false, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -857,7 +854,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, files: false, find: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -906,7 +903,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, files: false, tasks: false, find: false, switching: false, deaf: false };
+            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, files: false, find: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -955,7 +952,7 @@ mod tests {
     }
     #[test]
     fn keys_survive_the_way_to_the_shell() {
-        for k in [Key::Win, Key::App(8, true), Key::App(0, false), Key::Quick, Key::Tray, Key::Search, Key::Clips, Key::Switch(true), Key::Switch(false), Key::SwitchDone, Key::SwitchKey(0x31), Key::VolumeUp, Key::VolumeDown, Key::Mute, Key::Notifications, Key::Sound, Key::Files, Key::Tasks, Key::Native(0x53, true)] {
+        for k in [Key::Win, Key::App(8, true), Key::App(0, false), Key::Quick, Key::Tray, Key::Search, Key::Clips, Key::Switch(true), Key::Switch(false), Key::SwitchDone, Key::SwitchKey(0x31), Key::VolumeUp, Key::VolumeDown, Key::Mute, Key::Notifications, Key::Sound, Key::Files, Key::Native(0x53, true)] {
             let (a, b) = k.pack();
             assert_eq!(Key::unpack(a, b), Some(k));
         }
@@ -1175,21 +1172,17 @@ mod tests {
     }
 
     #[test]
-    fn our_own_file_and_task_manager() {
+    fn our_own_file_manager() {
         const E: u16 = VK_E.0;
         const ESC: u16 = VK_ESCAPE.0;
         const CTRL: u16 = VK_LCONTROL.0;
         const SHIFT: u16 = VK_LSHIFT.0;
         let keys = [(LWIN, true), (E, true), (E, false), (LWIN, false), (CTRL, true), (SHIFT, true), (ESC, true), (ESC, false)];
-        let v = run(&mut Machine::default(), &On { files: true, tasks: true, ..ALL }, &keys);
-        assert_eq!((v[1].key, v[1].swallow, v[3].key), (Some(Key::Files), true, None));
-        assert_eq!((v[6].key, v[6].swallow, v[7].swallow), (Some(Key::Tasks), true, true));
-        // Each on its own.
         let v = run(&mut Machine::default(), &On { files: true, ..ALL }, &keys);
-        assert_eq!((v[1].key, v[6].key), (Some(Key::Files), None));
-        let v = run(&mut Machine::default(), &On { tasks: true, ..ALL }, &keys);
-        assert_eq!((v[1].key, v[6].key), (None, Some(Key::Tasks)));
-        // Without them both stay with Windows.
+        assert_eq!((v[1].key, v[1].swallow, v[3].key), (Some(Key::Files), true, None));
+        // Ctrl+Shift+Esc belongs to the Task Manager of Windows, whatever else is ours.
+        assert!(v[4..].iter().all(|v| *v == Verdict::default()));
+        // Without it Win+E stays with Windows too.
         let v = run(&mut Machine::default(), &ALL, &keys);
         assert!(v.iter().all(|v| v.key.is_none() && !v.swallow));
     }

@@ -39,19 +39,19 @@ pub(super) unsafe fn region(w: i32, h: i32, inset: i32, r: i32, pad: i32) -> HRG
     all
 }
 
-/// The picture behind a `w` by `h` box, `by` wider on every side: premultiplied, nothing where the menu itself is.
-fn picture(w: i32, h: i32, r: f32, by: i32, bg: u32, out: &mut [u32]) {
+/// The picture behind a `w` by `h` box, `by` wider on every side: premultiplied, nothing where the menu itself is. Round
+/// the box goes a line of one pixel.
+fn picture(w: i32, h: i32, r: f32, by: i32, (bg, line): (u32, u32), out: &mut [u32]) {
     let full = w + 2 * by;
-    let (br, bgn, bb) = ((bg & 255) as f32, (bg >> 8 & 255) as f32, (bg >> 16 & 255) as f32);
     for (i, p) in out.iter_mut().enumerate() {
         let (x, y) = (i as i32 % full - by, i as i32 / full - by);
         let d = outside(x, y, w, h, r);
         *p = if own(d) { 0 } else {
-            let edge = (0.5 - d).clamp(0.0, 1.0);
+            let (edge, rim) = ((0.5 - d).clamp(0.0, 1.0), (1.5 - d).clamp(0.0, 1.0));
             let t = (1.0 - d.max(0.0) / by as f32).max(0.0);
-            let a = edge + DARK * t * t * t * (1.0 - edge);
-            let c = |v: f32| (v * edge).round() as u32;
-            ((a * 255.0).round() as u32) << 24 | c(br) << 16 | c(bgn) << 8 | c(bb)
+            let a = rim + DARK * t * t * t * (1.0 - rim);
+            let c = |s: u32| ((bg >> s & 255) as f32 * edge + (line >> s & 255) as f32 * (rim - edge)).round() as u32;
+            ((a * 255.0).round() as u32) << 24 | c(0) << 16 | c(8) << 8 | c(16)
         };
     }
 }
@@ -77,7 +77,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
     });
     let Ok(old) = old else { return };
     if let Some(old) = old { DestroyWindow(old); }
-    let (by, class) = (spread(), crate::w("SmoothHalo"));
+    let (by, class) = (spread(), crate::w("NovaHalo"));
     static CLASS: std::sync::Once = std::sync::Once::new();
     CLASS.call_once(|| {
         let c = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
@@ -94,7 +94,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
     let mut bits = ptr::null_mut();
     let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
     if !bmp.is_null() {
-        picture(bw, bh, r as f32, by, pal().bg, std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
+        picture(bw, bh, r as f32, by, (pal().bg, pal().line), std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
         let old = SelectObject(dc, bmp);
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 0, AlphaFormat: AC_SRC_ALPHA as u8 };
         UpdateLayeredWindow(win, ptr::null_mut(), &POINT { x: 0, y: 0 }, &size, dc, &POINT { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
@@ -152,7 +152,7 @@ mod tests {
     fn the_menu_and_what_is_behind_it_meet_without_a_gap() {
         let (w, h, r, by) = (60, 40, 8.0, 20);
         let mut p = vec![0u32; ((w + 2 * by) * (h + 2 * by)) as usize];
-        picture(w, h, r, by, 0x00181818, &mut p);
+        picture(w, h, r, by, (0x00181818, 0x00242424), &mut p);
         let at = |x: i32, y: i32| p[((y + by) * (w + 2 * by) + x + by) as usize];
         for y in 0..h {
             let x = first(y, w, h, r).unwrap_or(w / 2);
@@ -160,6 +160,7 @@ mod tests {
         }
         let a = |x, y| at(x, y) >> 24;
         assert!(a(-1, 20) > 15 && a(-10, 20) > 0 && a(-10, 20) < a(-1, 20) && a(-20, 20) == 0);
+        assert_eq!([at(-1, 20), at(30, h)], [0xFF24_2424; 2], "a thin line all round");
         // the same on every side
         assert_eq!([a(-5, 20), a(w + 4, 20)], [a(30, -5); 2]);
         assert_eq!(a(30, h + 4), a(30, -5));

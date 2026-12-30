@@ -23,7 +23,7 @@ use local::{Listed, scan_dir, wide_path};
 pub(super) use local::{flip_layout, local_search};
 pub(crate) use lan::{computers, is_network, is_network_address, no_folder};
 pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_shares, shares_of_cached, unc_root_server, unc_server, unc_share};
-pub(crate) use recent::{Recent, opened_label, recent_allowed, recent_answered, recent_label, remote, show_recent};
+pub(crate) use recent::{Recent, opened_label, recent_answered, remote, show_recent};
 pub(crate) use scope::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
 pub(super) use sizes::{AUTO_SIZE_MAX_DIRS, can_calc_folder_sizes, cancel_dir_sizes, dir_size_era, fill_known_sizes, folder_size_running, folder_sizes, forget_sizes, remember_size, should_auto_calc_folder_sizes};
 #[cfg(test)]
@@ -75,7 +75,7 @@ pub(crate) fn find_pattern_wide(dir: &Path) -> Vec<u16> {
 }
 
 fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> String {
-    if q == ui::RECENT { return recent_label().into(); } // shown like hits, but nobody searched
+    if q == ui::RECENT { return ui::home::title().into(); } // shown like hits, but nobody searched
     if live {
         if n == 0 {
             tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ar: "بحث: {} - جارٍ البحث…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", uk: "пошук: {} - триває…{}", pl: "wyszukiwanie: {} – trwa…{}", q, where_)
@@ -113,7 +113,15 @@ pub(crate) fn filter_here(h: HWND, q: &str) {
 }
 fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &str, live: bool) {
     SEARCH_LIVE.store(live, Relaxed);
+    let home = ui::recent();
     ui::set_search(Some(q.to_string()));
+    if home != ui::recent() { // the tiles of Home come or go
+        unsafe {
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(h, &mut cr);
+            ui::layout_children(cr.right, cr.bottom);
+        }
+    }
     drop_waiting(None);
     show_title(h, q, rows.len(), where_, more, live);
     unsafe { InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0) };

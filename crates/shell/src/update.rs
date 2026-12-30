@@ -1,5 +1,5 @@
-//! Updating, without a word. A new version is fetched, checked and tried while the old one goes on. It takes its place
-//! once nobody is at the computer. The old file stays next to it, and that old program watches over the first seconds of
+//! Updating, when somebody asks for it. A new version is fetched, checked and tried while the old one goes on. It takes
+//! its place on another press of the button. The old file stays next to it, and that old program watches over the first seconds of
 //! the new one: if it does not start, everything goes back to how it was.
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
@@ -41,14 +41,13 @@ impl Stage {
     pub fn busy(&self) -> bool {
         matches!(self, Stage::Looking | Stage::Fetching(_) | Stage::Swapping)
     }
-    pub fn text(&self, auto: bool) -> String {
+    pub fn text(&self) -> String {
         match self {
             Stage::Idle | Stage::Swapping => String::new(),
             Stage::Looking => tr("Looking for a new version").into(),
             Stage::Newest => tr("This is the newest version").into(),
             Stage::Silence => tr("GitHub does not answer").into(),
             Stage::Fetching(v) => tr("Version {} is on its way").replace("{}", &v.to_string()),
-            Stage::Ready(v) if auto => tr("Version {} takes over once you are away").replace("{}", &v.to_string()),
             Stage::Ready(v) => tr("Version {} is ready").replace("{}", &v.to_string()),
             Stage::Failed(e) => e.clone(),
         }
@@ -130,7 +129,7 @@ fn place(exe: &Path, bytes: &[u8], r: &Release) -> Result<(), String> {
         f.sync_all()
     };
     // A folder that belongs to administrators, for example.
-    write().map_err(|e| format!("{} {e}", tr("Smooth Desktop cannot change its own file:")))?;
+    write().map_err(|e| format!("{} {e}", tr("Nova Desktop cannot change its own file:")))?;
     if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
         let _ = std::fs::remove_file(&new);
         return Err(tr("The new version does not start on this computer").into());
@@ -164,7 +163,7 @@ fn exchange(exe: &Path, r: &Release) -> Result<(), String> {
     make_room(exe);
     // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|()| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
-    swapped.map_err(|e| format!("{} {e}", tr("Smooth Desktop cannot change its own file:")))
+    swapped.map_err(|e| format!("{} {e}", tr("Nova Desktop cannot change its own file:")))
 }
 /// The name of the one before must be free.
 fn make_room(exe: &Path) {
@@ -209,19 +208,24 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
         smooth_platform::wins::end(pid);
     }
     let me = exe();
-    // smooth-desktop.old.exe → smooth-desktop.exe
+    // nova-desktop.old.exe → nova-desktop.exe
     let exe = me.with_extension("").with_extension("exe");
     if exe == me {
         return;
     }
     let start = || Command::new(&exe).args(args).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
-    let ok = start().is_ok_and(|mut p| match wait(&mut p, Duration::from_secs(20)) {
-        // Somebody may have closed it already.
-        Some(ok) => ok,
-        None if win::there() => true,
-        None => {
-            let _ = p.kill();
-            false
+    let since = Instant::now();
+    // It counts once it answers: a window alone may belong to one that hangs.
+    let ok = start().is_ok_and(|mut p| loop {
+        match wait(&mut p, Duration::from_millis(500)) {
+            // Somebody may have closed it already.
+            Some(ok) => break ok,
+            None if win::up() => break true,
+            None if since.elapsed() > Duration::from_secs(60) => {
+                let _ = p.kill();
+                break false;
+            }
+            None => {}
         }
     });
     if ok {
@@ -251,14 +255,14 @@ mod tests {
     }
     #[test]
     fn names_of_the_files() {
-        let exe = Path::new(r"C:\Some.folder\smooth-desktop.exe");
-        assert_eq!(new(exe), Path::new(r"C:\Some.folder\smooth-desktop.new.exe"));
+        let exe = Path::new(r"C:\Some.folder\nova-desktop.exe");
+        assert_eq!(new(exe), Path::new(r"C:\Some.folder\nova-desktop.new.exe"));
         assert_eq!(old(exe).with_extension("").with_extension("exe"), exe);
         for f in aside(exe).chain([old(exe), exe.into()]) {
-            assert_eq!(plain(&f.to_string_lossy()), r"c:\some.folder\smooth-desktop.exe");
+            assert_eq!(plain(&f.to_string_lossy()), r"c:\some.folder\nova-desktop.exe");
         }
         // Also when somebody has given the program a name with dots.
-        let own = Path::new(r"C:\smooth-desktop-1.0.0.exe");
+        let own = Path::new(r"C:\nova-desktop-1.0.0.exe");
         assert_eq!(old(own).with_extension("").with_extension("exe"), own);
         assert_eq!(plain(r"C:\Old\my.older.exe"), r"c:\old\my.older.exe");
     }
@@ -267,7 +271,7 @@ mod tests {
     fn files_change_places() {
         use std::os::windows::fs::OpenOptionsExt;
         let d = dir("swap");
-        let exe = d.join("smooth-desktop.exe");
+        let exe = d.join("nova-desktop.exe");
         std::fs::write(&exe, "one").unwrap();
         std::fs::write(new(&exe), "two").unwrap();
         std::fs::write(old(&exe), "zero").unwrap();
@@ -284,7 +288,7 @@ mod tests {
     #[test]
     fn a_wrong_file_changes_nothing() {
         let d = dir("wrong");
-        let exe = d.join("smooth-desktop.exe");
+        let exe = d.join("nova-desktop.exe");
         std::fs::write(&exe, "the old one").unwrap();
         assert!(place(&exe, b"not a program", &release(b"not a program")).is_err());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);

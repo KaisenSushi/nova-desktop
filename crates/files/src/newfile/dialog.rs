@@ -44,7 +44,7 @@ pub(super) fn cancel_label() -> &'static str { t!("Отмена", "Cancel", ar: 
 pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot: bool) {
     let p = ui::pal();
     let bg = if primary {
-        if is_hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
+        if is_hot { winrust_common::style::mix(p.accent, p.bg, 0.15) } else { p.accent }
     } else if is_hot {
         winrust_common::style::mix(p.bg, p.text, 0.14)
     } else {
@@ -200,7 +200,7 @@ unsafe extern "system" fn dlg_proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> 
 pub(crate) unsafe fn add_type_dialog(h: HWND) {
     if let Some(open) = DLG.with_borrow(|d| d.as_ref().map(|d| d.win)) { SetForegroundWindow(open); return; } // the desktop stays usable behind it
     let inst = GetModuleHandleW(ptr::null());
-    let cls = w("RxNewFileType");
+    let cls = w("NovaNewFileType");
     RegisterClassW(&WNDCLASSW {
         lpfnWndProc: Some(dlg_proc), hInstance: inst, lpszClassName: cls.as_ptr(),
         hCursor: LoadCursorW(0 as _, IDC_ARROW), hbrBackground: GetSysColorBrush(1) as _, ..std::mem::zeroed()

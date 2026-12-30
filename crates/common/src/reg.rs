@@ -49,7 +49,7 @@ pub fn subkeys(path: &str) -> Vec<String> {
 }
 
 /// `HKLM\x` -> (HKEY_LOCAL_MACHINE, "x" as UTF-16). None for an unknown root.
-/// When `WINRUST_SID` is set (cross-account UAC), `HKCU\...` targets `HKU\<sid>\...` like `user_args` (#642).
+/// When `NOVA_SID` is set (cross-account UAC), `HKCU\...` targets `HKU\<sid>\...` like `user_args` (#642).
 fn split(path: &str) -> Option<(windows_sys::Win32::System::Registry::HKEY, Vec<u16>)> {
     let sid = std::env::var(SID_ENV).ok().filter(|s| valid_sid(s));
     split_for(path, sid.as_deref())
@@ -268,7 +268,7 @@ pub fn dword(out: &str) -> Option<u32> {
 
 /// Set by the installer for its children when the signed-in user is not the elevated account (UAC was answered with another
 /// administrator): the SID of the signed-in user. Per-user keys then go to `HKU\<sid>`, not to the elevated account's HKCU.
-pub const SID_ENV: &str = "WINRUST_SID";
+pub const SID_ENV: &str = "NOVA_SID";
 
 pub fn valid_sid(s: &str) -> bool {
     s.strip_prefix("S-1-").is_some_and(|rest| {
@@ -320,10 +320,10 @@ mod tests {
     fn native_split_follows_signed_in_user_hive() {
         use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS};
         let sid = "S-1-5-21-1-2-3-1001";
-        assert_eq!(split_for(r"HKCU\Software\rs-shell", Some(sid)), Some((HKEY_USERS, w(r"S-1-5-21-1-2-3-1001\Software\rs-shell"))));
-        assert_eq!(split_for(r"hkcu\Software\rs-shell", Some(sid)), Some((HKEY_USERS, w(r"S-1-5-21-1-2-3-1001\Software\rs-shell"))));
-        assert_eq!(split_for(r"HKCU\Software\rs-shell", None), Some((HKEY_CURRENT_USER, w(r"Software\rs-shell"))));
-        assert_eq!(split_for(r"HKCU\Software\rs-shell", Some("not-a-sid")), Some((HKEY_CURRENT_USER, w(r"Software\rs-shell"))));
+        assert_eq!(split_for(r"HKCU\Software\Nova Desktop\Shell", Some(sid)), Some((HKEY_USERS, w(r"S-1-5-21-1-2-3-1001\Software\Nova Desktop\Shell"))));
+        assert_eq!(split_for(r"hkcu\Software\Nova Desktop\Shell", Some(sid)), Some((HKEY_USERS, w(r"S-1-5-21-1-2-3-1001\Software\Nova Desktop\Shell"))));
+        assert_eq!(split_for(r"HKCU\Software\Nova Desktop\Shell", None), Some((HKEY_CURRENT_USER, w(r"Software\Nova Desktop\Shell"))));
+        assert_eq!(split_for(r"HKCU\Software\Nova Desktop\Shell", Some("not-a-sid")), Some((HKEY_CURRENT_USER, w(r"Software\Nova Desktop\Shell"))));
         assert_eq!(split_for(r"HKLM\SOFTWARE\X", Some(sid)), Some((HKEY_LOCAL_MACHINE, w(r"SOFTWARE\X"))));
     }
 

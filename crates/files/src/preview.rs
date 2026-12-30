@@ -155,7 +155,7 @@ unsafe fn show(list: HWND, bmp: isize) {
     GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
     let inst = GetModuleHandleW(ptr::null());
     if POPUP.get() == 0 {
-        let class = super::w("RxPreview");
+        let class = super::w("NovaPreview");
         let mut wc: WNDCLASSW = std::mem::zeroed();
         wc.lpfnWndProc = Some(popup_proc);
         wc.hInstance = inst;

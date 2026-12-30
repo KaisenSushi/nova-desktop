@@ -20,7 +20,15 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// Something covers a screen now, or no longer.
+    Look,
     Key(os::keys::Key),
+    Pages(Vec<smooth_core::pages::Page>),
+    /// A line of the Run window that Windows cannot do anything with.
+    NoSuch(String),
+    /// A line of the Run window that did something.
+    Ran(String),
+    Gone(Vec<String>),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
@@ -70,6 +78,7 @@ pub enum Msg {
     Wallpapers(Vec<String>),
     /// Windows shows another picture than before.
     OtherWallpaper,
+    ChosenPlace(String),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -206,6 +215,7 @@ pub struct StatsAsk {
     pub network: bool,
     pub disks: bool,
     pub disk_activity: bool,
+    pub gpu: bool,
     /// Also list which programs take the most.
     pub top: bool,
 }
@@ -224,7 +234,7 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
             if ask.top {
                 link.send(Msg::Top(s.top(6)));
             }
-            link.send(Msg::Stats(s.sample_requested(ask.disks, ask.disk_activity, ask.network)));
+            link.send(Msg::Stats(s.sample_requested(ask.disks, ask.disk_activity, ask.network, ask.gpu)));
         }
     });
     tx
@@ -309,6 +319,15 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
+pub fn pages(link: &Link) {
+    let link = link.clone();
+    thread("pages", move || {
+        os::util::low_priority();
+        let mut v = os::pages::all(&crate::app::file("pages.json"));
+        smooth_core::pages::prepare(&mut v);
+        link.send(Msg::Pages(v));
+    });
+}
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
@@ -319,7 +338,17 @@ pub fn wallpapers(link: &Link) {
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+/// `before`: files shown already because they were opened before. Are they still there?
+pub fn files(link: &Link, query: String, before: Vec<String>, wanted: os::files::Wanted) {
+    if !before.is_empty() {
+        let link = link.clone();
+        thread("gone", move || {
+            let gone: Vec<_> = before.into_iter().filter(|p| !std::path::Path::new(p).exists()).collect();
+            if !gone.is_empty() {
+                link.send(Msg::Gone(gone));
+            }
+        });
+    }
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
@@ -334,24 +363,17 @@ pub fn files(link: &Link, query: String) {
             return;
         }
         // What is in memory first, then what only the index of Windows knows.
-        let mut hits = os::files::quick(&query, MAX);
+        let mut hits = os::files::quick(&query, MAX, wanted);
         if !hits.is_empty() && current() {
             link.send(Msg::Files(query.clone(), hits.clone()));
         }
         if hits.len() < MAX && current() {
-            for h in os::files::search(&query, MAX).unwrap_or_default() {
+            for h in os::files::search(&query, MAX, wanted).unwrap_or_default() {
                 if hits.len() < MAX && !hits.iter().any(|x| x.path.eq_ignore_ascii_case(&h.path)) {
                     hits.push(h);
                 }
             }
             if current() {
-                link.send(Msg::Files(query.clone(), hits.clone()));
-            }
-        }
-        if hits.len() < MAX && current() {
-            let more = os::files::elsewhere(&query, MAX - hits.len());
-            if !more.is_empty() && current() {
-                hits.extend(more);
                 link.send(Msg::Files(query, hits));
             }
         }
@@ -444,6 +466,14 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 }
 
 /// Let the user choose a picture for an app.
+pub fn choose_place(link: &Link) {
+    let link = link.clone();
+    thread("place", move || {
+        if let Some(p) = crate::pick::folder() {
+            link.send(Msg::ChosenPlace(p));
+        }
+    });
+}
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {

@@ -34,7 +34,7 @@ pub(super) unsafe fn append(m: HMENU) {
                 OwnStyle::Fixed(s) => s.title(),
             };
             if id == FIRST + 2 { menu::sep(sub); }
-            menu::item(sub, id, "", label, choice(id) == now);
+            menu::item(sub, id, "\u{E790}", label, choice(id) == now);
         }
         menu::submenu(m, "\u{E790}", t!("Тема", "Theme", ar: "السمة", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема", pl: "Motyw"), sub);
     }

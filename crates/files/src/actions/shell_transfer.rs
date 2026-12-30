@@ -251,7 +251,7 @@ mod tests {
         let src = src_dir.join("note.txt");
         std::fs::write(&src, b"non-blocking shell copy").unwrap();
 
-        let cls = w("RxShellTransferHandoffTest");
+        let cls = w("NovaShellTransferHandoffTest");
         let inst = unsafe { GetModuleHandleW(ptr::null()) };
         unsafe {
             RegisterClassW(&WNDCLASSW {
@@ -307,7 +307,7 @@ mod tests {
         let src = src_dir.join("payload.bin");
         std::fs::write(&src, vec![0x5Au8; 256 * 1024]).unwrap();
 
-        let cls = w("RxBgFileOpTestWnd");
+        let cls = w("NovaBgFileOpTestWnd");
         let inst = unsafe { GetModuleHandleW(ptr::null()) };
         let wc = WNDCLASSW {
             lpfnWndProc: Some(DefWindowProcW),

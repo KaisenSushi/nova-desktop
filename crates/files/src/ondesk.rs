@@ -13,7 +13,7 @@ use windows::Win32::UI::Accessibility::{AccessibleObjectFromWindow, IAccessible}
 use windows::Win32::UI::Shell::{FOLDERFLAGS, FVM_ICON, FWF_AUTOARRANGE, FWF_NOICONS, FWF_SNAPTOGRID, IFolderView2, IShellBrowser, IShellItem, IShellItemArray, IShellView, IShellWindows, SID_STopLevelBrowser, SIGDN_FILESYSPATH, SORTCOLUMN, SORT_ASCENDING, SORT_DESCENDING, SVGIO_ALLVIEW, SVGIO_SELECTION, SVSI_DESELECTOTHERS, SVSI_EDIT, SVSI_ENSUREVISIBLE, SVSI_FOCUSED, SVSI_POSITIONITEM, SVSI_SELECT, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows};
 
 pub(crate) const ARG: &str = "--on-desktop";
-const CLASS: &str = "SmoothDeskHost";
+const CLASS: &str = "NovaDeskHost";
 const STAYS: Duration = Duration::from_secs(300); // without the bar; with it, for as long as the bar is there
 const FRESH: Duration = Duration::from_secs(1800); // how long the entries of other programs are good for
 static ON: AtomicBool = AtomicBool::new(false);
@@ -41,13 +41,13 @@ pub(crate) unsafe fn start(inst: HINSTANCE) -> HWND {
     let h = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), ptr::null(), WS_POPUP | WS_CLIPCHILDREN, 0, 0, 800, 600, 0 as _, 0 as _, inst, ptr::null());
     LAST.set(Some(Instant::now()));
     windows_sys::Win32::UI::Shell::SetWindowSubclass(h, Some(message), 1, 0);
-    BAR.set(FindWindowW(w("SmoothShellHost").as_ptr(), ptr::null()));
+    BAR.set(FindWindowW(w("NovaShellHost").as_ptr(), ptr::null()));
     SetTimer(h, 0x5D, 3000, Some(tick));
     let a: Vec<i32> = winrust_common::launch::args().skip(2).filter_map(|a| a.parse().ok()).collect();
     if let [what, x, y] = a[..] { PostMessageW(h, asks(), what as usize, ((y as u16 as u32) << 16 | x as u16 as u32) as isize); }
     h
 }
-fn asks() -> u32 { unsafe { RegisterWindowMessageW(w("SmoothOnDesktop").as_ptr()) } }
+fn asks() -> u32 { unsafe { RegisterWindowMessageW(w("NovaOnDesktop").as_ptr()) } }
 
 unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     static ASKS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -56,7 +56,7 @@ unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
             if wp == 5 { LATE.set(true); return 0; } // the key was let go before the card was there
             // A click elsewhere while the menu is open: it closes, and opens there.
             let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..std::mem::zeroed() };
-            if WARMING.get() { NEXT.set(Some((wp, lp))); SetPropW(h, w("SmoothTaken").as_ptr(), 1 as _); } else if GetGUIThreadInfo(windows_sys::Win32::System::Threading::GetCurrentThreadId(), &mut g) != 0 && g.flags & GUI_INMENUMODE != 0 {
+            if WARMING.get() { NEXT.set(Some((wp, lp))); SetPropW(h, w("NovaTaken").as_ptr(), 1 as _); } else if GetGUIThreadInfo(windows_sys::Win32::System::Threading::GetCurrentThreadId(), &mut g) != 0 && g.flags & GUI_INMENUMODE != 0 {
                 NEXT.set(Some((wp, lp)));
                 EndMenu();
             }
@@ -65,8 +65,8 @@ unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
         let mut now = Some((wp, lp));
         while let Some((what, p)) = now {
             // The bar waits for this. Without it, it takes the click elsewhere and marks this window.
-            if !GetPropW(h, w("SmoothGivenUp").as_ptr()).is_null() { break; }
-            SetPropW(h, w("SmoothTaken").as_ptr(), (p as u32 as usize + 1) as _);
+            if !GetPropW(h, w("NovaGivenUp").as_ptr()).is_null() { break; }
+            SetPropW(h, w("NovaTaken").as_ptr(), (p as u32 as usize + 1) as _);
             let at = POINT { x: p as u16 as i16 as i32, y: (p >> 16) as u16 as i16 as i32 };
             match what { 0 => prepare(h), 1 => menu(h, Some(at)), 2 => menu(h, None), 3 => paste_here(h, &dir()), 4 => { LATE.set(false); look::key_up(); if let Some(p) = picked() { look::show(h, &p); } } 5 => look::key_up(), 6 => { look::release(); look::close(); }, _ => {} }
             if LATE.take() { look::key_up(); }
@@ -86,10 +86,10 @@ unsafe extern "system" fn message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _: us
 /// Until it is done, the bar waits longer for an answer.
 unsafe fn prepare(h: HWND) {
     WARMING.set(true);
-    SetPropW(h, w("SmoothWarming").as_ptr(), 1 as _);
+    SetPropW(h, w("NovaWarming").as_ptr(), 1 as _);
     let it = sh::DeskExtras::query(h).map(|x| (x, Instant::now()));
     READY.set(it);
-    RemovePropW(h, w("SmoothWarming").as_ptr());
+    RemovePropW(h, w("NovaWarming").as_ptr());
     WARMING.set(false);
 }
 
@@ -98,7 +98,7 @@ unsafe extern "system" fn tick(h: HWND, _: u32, _: usize, _: u32) {
     if BUSY.get() || jobs::busy() || shown() { return LAST.set(Some(Instant::now())); }
     let bar = BAR.get();
     let over = if bar.is_null() { LAST.get().is_some_and(|t| t.elapsed() > STAYS) } else { IsWindow(bar) == 0 };
-    if over || !GetPropW(h, w("SmoothGivenUp").as_ptr()).is_null() {
+    if over || !GetPropW(h, w("NovaGivenUp").as_ptr()).is_null() {
         let _ = sh::when_free(|| windows::Win32::System::Ole::OleFlushClipboard());
         PostQuitMessage(0);
     }

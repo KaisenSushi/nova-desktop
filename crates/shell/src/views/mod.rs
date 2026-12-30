@@ -4,11 +4,11 @@ pub mod clips;
 pub mod find;
 pub mod home;
 pub mod menu;
+pub mod power;
 pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
-pub mod welcome;
 pub mod widgets;
 
 use crate::state::*;
@@ -52,7 +52,7 @@ pub fn title(st: &State, w: &What) -> String {
     match w {
         What::Home => tr("Home").into(),
         What::Start => tr("Start").into(),
-        What::Find => tr("Quick search").into(),
+        What::Find => if st.run_box { tr("Run") } else { tr("Quick search") }.into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -61,8 +61,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
-        What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
+        What::Power => tr("Power").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
@@ -79,7 +79,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
-        What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
+        What::Island(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
@@ -96,9 +96,9 @@ pub fn topics(w: &What) -> u32 {
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
-        What::Menu(_) => VIEW,
+        What::Menu(_) | What::Power => VIEW,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS,
+        What::Settings(_) => VIEW | EDIT | ICONS,
     }
 }
 
@@ -148,6 +148,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), st.folder_view.clone().unwrap_or_default()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Windows(_) => (format!("{w:?}{}", st.preview_page), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -164,13 +165,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
         What::Switcher => switcher::size(st, ctx),
+        What::Power => (ctx.w, ctx.h),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
-        What::Welcome(_) => welcome::SIZE,
     }
 }
 
@@ -193,18 +194,19 @@ pub fn shadow(w: &What, ctx: Ctx) -> (Cast, f32) {
         _ => (Cast::Panel, 1.0),
     }
 }
-/// Corner radius of the glass.
-pub fn radius(w: &What, r: Rect) -> f32 {
-    let h = r.h;
-    match w {
-        What::Find => find::radius(r.w),
-        What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
-        _ => 28.0,
-    }
+/// Corner radius of the glass: one for the bar, and one for the panels, which small ones have a part of.
+pub fn radius(st: &State, w: &What, r: Rect) -> f32 {
+    let q = f32::from(st.cfg.bar.panel_corners);
+    let q = match w {
+        What::Island(_) => st.cfg.bar.corners.into(),
+        What::Power => 0.0,
+        What::Menu(_) => q * smooth_compose::glass::MENU,
+        What::Carried(_) => q * 15.0 / 28.0,
+        What::Tip(_) => q.min(11.0),
+        What::Widget(_) | What::Weather | What::Windows(_) => q * 24.0 / 28.0,
+        _ => q,
+    };
+    q.min(r.h / 2.0)
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
@@ -217,6 +219,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
         What::Switcher => switcher::draw(ui),
+        What::Power => power::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
@@ -229,16 +232,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text)
         }
         What::Settings(p) => settings::draw(ui, *p),
-        What::Welcome(n) => welcome::draw(ui, *n),
-    }
-}
-
-/// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
-pub fn body_in_view(ui: &mut Ui, w: &What, top: f32, bottom: f32) {
-    if let What::Settings(page) = w {
-        settings::body_in_view(ui, *page, Some((top, bottom)));
-    } else {
-        body(ui, w);
     }
 }
 
@@ -272,7 +265,6 @@ mod tests {
         st.sort = smooth_core::stash::Sort::Pictures;
         assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
-        assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
     }
 }

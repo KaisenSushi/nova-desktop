@@ -134,7 +134,7 @@ pub(super) unsafe fn on_dirsize(h: HWND, wp: WPARAM) -> LRESULT {
 pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
     let (edit, list) = ST.with_borrow(|st| (st.edit, st.list));
     if crate::finding::end_filter() {
-        if wp == 27 || GetWindowTextLengthW(edit) == 0 { load(h, cur_dir()); }
+        if wp == 27 || GetWindowTextLengthW(edit) == 0 { load(h, listing::place()); }
         SetFocus(list);
         return 0;
     }
@@ -146,13 +146,15 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
         let query = if ui::asking() { Some(text.trim_start_matches('?')) } else { text.strip_prefix('?') };
         if let Some(q) = query {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
+        } else if text.eq_ignore_ascii_case(ui::home::title()) || ui::home::is(Path::new(text)) {
+            load(h, ui::RECENT.into());
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
         } else {
             open_path(h, typed_path(text, &cur_dir()));
         }
     }
-    SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr()); // also undoes a bad path / Esc
+    SetWindowTextW(edit, w(&address_text(&listing::place())).as_ptr()); // also undoes a bad path / Esc
     SetFocus(list);
     0
 }

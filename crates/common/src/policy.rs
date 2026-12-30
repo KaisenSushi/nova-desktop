@@ -17,7 +17,7 @@ pub struct ShellPolicy {
     pub no_set_taskbar: bool,
 }
 
-/// Reads the policy values for the signed-in user (honors WINRUST_SID like the rest of winrust-common).
+/// Reads the policy values for the signed-in user (honors NOVA_SID like the rest of winrust-common).
 pub fn read_shell_policy() -> ShellPolicy {
     let custom_shell = crate::reg::get_text(
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System",

@@ -94,8 +94,14 @@ fn same_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, sort:
     if !keep.is_empty() { unsafe { set_selection(&keep, false) }; }
 }
 
+/// The address of what is on screen, as the tab and the way back have it: Home is not the folder behind it.
+pub(crate) fn place() -> PathBuf { ST.with_borrow(|st| st.tabs.get(st.active).map_or_else(|| st.dir.clone(), |t| t.dir.clone())) }
+
+/// Is `dir` on screen? Behind Home lies This PC.
+fn there(dir: &Path) -> bool { if ui::home::is(dir) { ui::recent() } else { cur_dir() == dir } }
+
 /// These are read on the UI thread only.
-fn ui_only(dir: &PathBuf) -> bool { desk() || this_pc(dir) || unc_server(dir).is_some() }
+fn ui_only(dir: &PathBuf) -> bool { desk() || this_pc(dir) || ui::home::is(dir) || unc_server(dir).is_some() }
 
 /// Hands `v` to the waiting `rx`, or to `late` when nobody waits any more. A channel without room: a value is never left in it.
 fn hand_over<T>(tx: SyncSender<T>, v: T, late: impl FnOnce(T)) {
@@ -131,7 +137,7 @@ pub(crate) fn go_then(h: HWND, dir: PathBuf, then: impl FnOnce() + 'static) {
     let dir = folder_path::normalize(dir);
     // Windows looks for computers for seconds, and a phone is slow too: the page says so meanwhile
     if is_network(&dir) || sh::is_portable(&dir) && dir != cur_dir() { return front(h, dir, Box::new(then)); }
-    let here = |then: Box<dyn FnOnce()>| { load(h, dir.clone()); if cur_dir() == dir { then(); } };
+    let here = |then: Box<dyn FnOnce()>| { load(h, dir.clone()); if there(&dir) { then(); } };
     if ui_only(&dir) || dir == cur_dir() { return here(Box::new(then)); }
     if open(h, To::Here { trail: NAV.load(Relaxed) }, dir.clone(), Box::new(then)).is_err() { here(Box::new(|| ())); } // no thread to be had
 }
@@ -143,7 +149,7 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
     let dir = folder_path::normalize(dir);
     if ui_only(&dir) {
         wm::NETWORK_NAV.bump();
-        if navigate::tab_show(i, || { load(h, dir.clone()); cur_dir() == dir }) { then(); }
+        if navigate::tab_show(i, || { load(h, dir.clone()); there(&dir) }) { then(); }
         return;
     }
     let _ = open(h, To::Tab(i), dir, Box::new(then));
@@ -180,12 +186,16 @@ pub(crate) fn front(h: HWND, dir: PathBuf, then: Box<dyn FnOnce()>) {
     }
     wm::NETWORK_NAV.bump();
     load(h, dir.clone());
-    if cur_dir() == dir { then(); } else if !this_pc(&dir) { front(h, above(&dir), then); }
+    if there(&dir) { then(); } else if !this_pc(&dir) { front(h, above(&dir), then); }
 }
 
 /// Brings a closed tab back once its folder is read, in the same way.
 pub(crate) fn reopen(h: HWND, closed: Closed) {
     let dir = folder_path::normalize(closed.tab.dir.clone());
+    if ui::home::is(&dir) {
+        wm::NETWORK_NAV.bump();
+        return navigate::tab_put_back(closed, || load(h, dir));
+    }
     if ui_only(&dir) { return opened(h, Opened { request: wm::NETWORK_NAV.bump(), to: To::Reopen(closed), read: read(dir) }); }
     let _ = open(h, To::Reopen(closed), dir, Box::new(|| ()));
 }
@@ -212,6 +222,8 @@ pub(crate) fn reload_kept(h: HWND) {
 
 /// `reload`, and `then` once the new rows are on screen; not at all if the window went to another folder first.
 pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
+    if ui::recent() { show_recent(h); return then(); } // Home stays Home
+    if ui::home::is(&place()) { load(h, place()); return then(); } // a search that began there
     let dir = cur_dir();
     if ui_only(&dir) { load(h, dir); return then(); }
     let (request, search) = (RELOADS.get().wrapping_add(1), ui::searching());
@@ -297,7 +309,8 @@ fn opened(h: HWND, o: Opened) {
             if locked::is_locked(err) {
                 locked::ask(h, dir, o.request);
             } else if trail {
-                ST.with_borrow_mut(|st| st.hist.skip(&dir, &st.dir));
+                let shown = place();
+                ST.with_borrow_mut(|st| st.hist.skip(&dir, &shown));
             } else { // the user asked for this folder: a click that does nothing says less than the reason
                 warn(h, &not_opened_text(&dir, &err.map_or_else(String::new, |e| std::io::Error::from_raw_os_error(e).to_string())));
             }
