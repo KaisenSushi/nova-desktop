@@ -17,18 +17,21 @@ pub fn dark_title(h: HWND) {
     }
 }
 
+/// How much of what is behind it a window or a menu of glass covers; 0: there is no glass. The colour of its border then.
+pub(crate) fn veil_now() -> (u8, u32) {
+    let Some(l) = winrust_common::home::look().filter(|l| l.glass) else { return (0, pal().line) };
+    // darker than the glass of the bar: there are lists to read here
+    let clear = (1.0 - l.tint.clamp(0.0, 1.0)) * if l.liquid { 1.4 } else { 0.55 };
+    (((1.0 - clear.min(0.45)) * 255.0) as u8, if l.liquid { mix(pal().line, pal().text, 0.3) } else { pal().line })
+}
+pub(crate) fn light_glass() -> bool { pal().bg & 0xC0_C0C0 != 0 }
+
 /// The blur of what is behind the file window, under its own colour.
 pub fn glass(h: HWND, on: bool) {
-    let look = winrust_common::home::look().filter(|l| on && l.glass);
-    // darker than the glass of the bar: there are lists to read here
-    let clear = look.map_or(0.0, |l| (1.0 - l.tint.clamp(0.0, 1.0)) * if l.liquid { 1.4 } else { 0.55 });
-    let veil = look.map_or(0, |_| ((1.0 - clear.min(0.45)) * 255.0) as u8);
-    if look.is_some_and(|l| l.liquid) {
-        let edge = mix(pal().line, pal().text, 0.3);
-        unsafe { DwmSetWindowAttribute(h, 34, &edge as *const _ as _, 4) };
-    }
+    let (veil, edge) = if on { veil_now() } else { (0, pal().line) };
+    unsafe { DwmSetWindowAttribute(h, 34, &edge as *const _ as _, 4) };
     let was = winrust_common::backbuf::veil();
-    winrust_common::backbuf::set_veil(veil, pal().bg & 0xC0_C0C0 != 0);
+    winrust_common::backbuf::set_veil(veil, light_glass());
     unsafe {
         // next to no colour of its own: with more of it Windows makes black a grey
         winrust_common::style::set_glass(h, 0, (veil > 0).then_some(1));

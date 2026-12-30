@@ -12,6 +12,8 @@ static VEIL: AtomicU32 = AtomicU32::new(0);
 const LIGHT: u32 = 256;
 /// `light`: the windows are not black, so what is painted has to give way to let something through.
 pub fn set_veil(much: u8, light: bool) { VEIL.store(if much > 0 && light { u32::from(much) | LIGHT } else { much.into() }, Relaxed); }
+/// What `veil` said before.
+pub fn restore_veil(was: u32) { VEIL.store(was, Relaxed); }
 /// Glass of another colour than black?
 pub fn light() -> bool { veil() & LIGHT != 0 }
 /// 0: no glass.
@@ -113,7 +115,10 @@ impl BackBuffer {
         unsafe { self.show_at(wdc, r.left, r.top, r) };
     }
     /// The part `r` of it, with its corner at (`x`, `y`).
-    unsafe fn show_at(&self, wdc: HDC, x: i32, y: i32, r: &RECT) {
+    ///
+    /// # Safety
+    /// As for `show`.
+    pub unsafe fn show_at(&self, wdc: HDC, x: i32, y: i32, r: &RECT) {
         let (dc, _, w, h) = self.0.get();
         let (right, bottom) = (r.right.min(w), r.bottom.min(h));
         if dc.is_null() || right <= r.left || bottom <= r.top { return; }

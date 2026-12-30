@@ -114,20 +114,20 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
 /// The colour of an error: a red that reads on a light and on a dark window.
 pub(crate) fn error_red() -> u32 { mix(winrust_common::style::rgb(224, 48, 48), pal().text, 0.25) }
 
-/// The brush for the box one types in, which paints itself: on glass it has the veil in it.
+/// A brush for what Windows paints with it: on glass it has the veil in it.
+pub(crate) unsafe fn veiled_brush(c: u32) -> HBRUSH {
+    let much = winrust_common::backbuf::veil();
+    if much == 0 { return CreateSolidBrush(c); }
+    let mut px = [(c & 255) << 16 | c & 0xFF00 | c >> 16 & 255; 64];
+    winrust_common::backbuf::veiled(&mut px, much);
+    let bmp = CreateBitmap(8, 8, 1, 32, px.as_ptr().cast());
+    let b = CreatePatternBrush(bmp);
+    DeleteObject(bmp);
+    b
+}
+/// The one for the box one types in, which paints itself.
 pub(crate) unsafe fn box_brush() -> isize {
-    if BRUSH.get() == 0 {
-        let much = winrust_common::backbuf::veil();
-        let c = pill();
-        BRUSH.set(if much == 0 { CreateSolidBrush(c) as isize } else {
-            let mut px = [(c & 255) << 16 | c & 0xFF00 | c >> 16 & 255; 64];
-            winrust_common::backbuf::veiled(&mut px, much);
-            let bmp = CreateBitmap(8, 8, 1, 32, px.as_ptr().cast());
-            let b = CreatePatternBrush(bmp);
-            DeleteObject(bmp);
-            b as isize
-        });
-    }
+    if BRUSH.get() == 0 { BRUSH.set(veiled_brush(pill()) as isize); }
     BRUSH.get()
 }
 

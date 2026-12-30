@@ -94,7 +94,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) {
     let mut bits = ptr::null_mut();
     let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
     if !bmp.is_null() {
-        picture(bw, bh, r as f32, by, (pal().bg, pal().line), std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
+        picture(bw, bh, r as f32, by, (pal().bg, crate::ui::veil_now().1), std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
         let old = SelectObject(dc, bmp);
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 0, AlphaFormat: AC_SRC_ALPHA as u8 };
         UpdateLayeredWindow(win, ptr::null_mut(), &POINT { x: 0, y: 0 }, &size, dc, &POINT { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);

@@ -37,6 +37,8 @@ thread_local! {
     static SHELL_ROOT: Cell<HMENU> = const { Cell::new(ptr::null_mut()) };
     static BARE: Cell<bool> = const { Cell::new(false) }; // for the rows being inserted
     static UNDER: Cell<Option<(RECT, bool)>> = const { Cell::new(None) };
+    /// The menus shown now are of glass.
+    static GLASS: Cell<bool> = const { Cell::new(false) };
     static POPUP_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
@@ -137,7 +139,10 @@ pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     chrome::prepare(m);
-    let bg = CreateSolidBrush(pal().bg);
+    // A window of glass has the same veil already; the one behind the desktop has none.
+    let (was, (much, _)) = (winrust_common::backbuf::veil(), crate::ui::veil_now());
+    winrust_common::backbuf::set_veil(much, crate::ui::light_glass());
+    let bg = crate::ui::veiled_brush(pal().bg);
     let mut info: MENUINFO = std::mem::zeroed();
     info.cbSize = size_of::<MENUINFO>() as u32;
     info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
@@ -154,14 +159,21 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let (mut dx, mut dy) = (0, 0);
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
+    // Windows lets a menu come up out of a picture of it, in which glass is black.
+    let how = TPM_RETURNCMD | TPM_RIGHTBUTTON | if much > 0 { TPM_NOANIMATION } else { 0 };
     let id = with_popup_scale(scale, || ghost::picked(|| {
-        let Some((button, right)) = under else { return TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()) };
+        GLASS.set(much > 0);
+        struct Over;
+        impl Drop for Over { fn drop(&mut self) { GLASS.set(false); } }
+        let _over = Over;
+        let Some((button, right)) = under else { return TrackPopupMenu(m, how, pt.x, pt.y, 0, h, std::ptr::null()) };
         let (at, keep) = below(button, right, sc(4), chrome::frame_inset());
         let keep = TPMPARAMS { cbSize: size_of::<TPMPARAMS>() as u32, rcExclude: keep };
-        TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_VERTICAL | if right { TPM_RIGHTALIGN } else { 0 }, at.x, at.y, h, &keep)
+        TrackPopupMenuEx(m, how | TPM_VERTICAL | if right { TPM_RIGHTALIGN } else { 0 }, at.x, at.y, h, &keep)
     }));
     halo::over();
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
+    winrust_common::backbuf::restore_veil(was);
     DestroyMenu(m);
     DeleteObject(bg as _);
     ITEMS.with_borrow_mut(|v| v.clear());
@@ -355,9 +367,9 @@ mod tests {
                 assert_eq!(crate::ui::sc(26), 52);
                 measure()
             });
-            assert_eq!((owner.1, secondary.1), (52, 26));
+            assert_eq!((owner.1, secondary.1), (60, 30));
             assert_eq!(measure(), owner);
-            assert!(owner.0 - 116 > secondary.0 - 58); // measured label, excluding row padding
+            assert!(owner.0 - 126 > secondary.0 - 63); // measured label, excluding row padding
             DestroyMenu(menu);
             ITEMS.with_borrow_mut(Vec::clear);
         }

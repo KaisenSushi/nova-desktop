@@ -74,7 +74,7 @@ pub(crate) unsafe fn put(win: HWND, dc: HDC, at: POINT, (w, h): (i32, i32), alph
 }
 
 unsafe fn fade(row: Row) {
-    let side = sc(draw::PAD);
+    let side = sc(draw::LANE);
     let (w, h) = (row.at.right - row.at.left - 2 * side, row.at.bottom - row.at.top);
     if w <= 0 || h <= 0 { return; }
     let r = draw::hover_r() as f32 / 2.0;

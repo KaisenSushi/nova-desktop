@@ -328,11 +328,13 @@ unsafe fn background(h: HWND, d: &Desk, at: POINT) {
     menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ar: "فرز حسب", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", pl: "Sortuj według"), sort);
     menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież"), false);
     menu::sep(m);
-    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", t!("Вставить", "Paste", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej"), false); } else { menu::item_off(m, 3, "\u{E77F}", t!("Вставить", "Paste", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej")); }
+    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", t!("Вставить", "Paste", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej"), false); }
     if sh::can_paste_link() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
     undo::menu::append(m);
     menu::sep(m);
-    if let Some(x) = &extras { x.programs(m); }
+    let new = CreatePopupMenu();
+    let choices = newfile::populate(new);
+    menu::submenu(m, "\u{E710}", new_label(), new);
     let term = CreatePopupMenu();
     menu::item(term, 17, "\u{E756}", t!("Открыть командную строку здесь", "Open cmd here", ar: "فتح cmd هنا", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут", pl: "Otwórz tutaj cmd"), false);
     menu::item(term, 33, "\u{E7EF}", cmd_admin_label(), false);
@@ -340,17 +342,15 @@ unsafe fn background(h: HWND, d: &Desk, at: POINT) {
     if wt().is_some() { menu::item(term, 18, "\u{E756}", term_label(), false); }
     if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
     menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", ar: "الوحدة الطرفية", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟", uk: "Термінал", pl: "Terminal"), term);
+    // What other programs add is long and looks like nothing else: it has a place of its own.
+    let apps = CreatePopupMenu();
+    if let Some(x) = &extras { x.programs(apps); }
+    if GetMenuItemCount(apps) > 0 { menu::submenu(m, "\u{E71D}", "Apps", apps); } else { DestroyMenu(apps); }
     menu::sep(m);
-    let new = CreatePopupMenu();
-    let choices = newfile::populate(new);
-    menu::submenu(m, "\u{E710}", new_label(), new);
     menu::sep(m);
-    if !extras.as_ref().is_some_and(|x| x.screen(m)) {
-        menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
-        menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
-    }
+    menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
+    menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
     menu::sep(m);
-    menu::item(m, 5, "\u{E946}", properties_label(), false);
     menu::item(m, 6, "\u{E712}", more_label(), false);
     let id = menu::track_at(h, m, Some(at));
     if extras.as_ref().is_some_and(|x| x.run(h, id, at)) || choices.run_at(h, id, Some(at)) { return; }
@@ -376,7 +376,6 @@ unsafe fn background(h: HWND, d: &Desk, at: POINT) {
         4 => if let Ok(v) = d.view.cast::<IShellView>() { let _ = v.Refresh(); },
         35 => winrust_common::settings::open("ms-settings:display"),
         36 => winrust_common::settings::open("ms-settings:personalization"),
-        5 => properties(&here),
         6 => d.windows_menu(at),
         _ => {}
     }

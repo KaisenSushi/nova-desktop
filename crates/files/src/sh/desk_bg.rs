@@ -74,15 +74,13 @@ impl DeskExtras {
         let n = unsafe { GetMenuItemCount(Some(mi.hSubMenu)) }.max(0);
         (0..n).any(|i| { let id = unsafe { GetMenuItemID(mi.hSubMenu, i) }; (FIRST..=LAST).contains(&id) && matches!(self.verb(id).as_str(), "newfolder" | "newlink") })
     }
-    /// The entries of other programs, in the groups they came in, at the end of `m`; those for the screen stay for `screen`.
+    /// The entries of other programs, in the groups they came in, at the end of `m`, without those for the screen, which are in ours.
     pub(crate) unsafe fn programs(&self, m: windows_sys::Win32::UI::WindowsAndMessaging::HMENU) { unsafe {
         self.app(m, AMD);
         self.take(m, |v| !matches!(v, "display" | "personalize"));
         if self.apps.iter().any(|a| a.id == NVIDIA) { crate::menu::sep(m); }
         self.app(m, NVIDIA);
     } }
-    /// "Display settings" and "Personalize". False: Windows has none.
-    pub(crate) unsafe fn screen(&self, m: windows_sys::Win32::UI::WindowsAndMessaging::HMENU) -> bool { unsafe { self.take(m, |_| true) } }
 
     unsafe fn app(&self, m: windows_sys::Win32::UI::WindowsAndMessaging::HMENU, id: &str) {
         let Some(i) = self.apps.iter().position(|a| a.id == id) else { return };
@@ -138,7 +136,6 @@ mod tests {
                 let m = CreatePopupMenu().unwrap();
                 x.programs(m.0);
                 println!("--");
-                assert!(x.screen(m.0));
                 for i in 0..GetMenuItemCount(Some(m)) as u32 {
                     let mut b = [0u16; 100];
                     let n = GetMenuStringW(m, i, Some(&mut b), MF_BYPOSITION);

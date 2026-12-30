@@ -1,23 +1,24 @@
 //! Owner-draw menu measuring, painting, and native popup window framing.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::{bitmap_info, chrome, halo, ours, parts, sc};
+use super::{GLASS, bitmap_info, chrome, halo, ours, parts, sc};
 use crate::ui::{fill, pal, text, ui_face};
 use std::{cell::Cell, ptr};
 use winrust_common::style::style;
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
-/// A slim menu, with the text size of Windows' own menus.
-const MROW: i32 = 26;
-const TEXT_PX: i32 = 12;
-const SEP_H: i32 = 7;
-const EDGE: i32 = 12;
-const ICON_SLOT: i32 = 24;
+/// Rows as high as those of Windows 11, with a little less air.
+const MROW: i32 = 30;
+const TEXT_PX: i32 = 13;
+const SEP_H: i32 = 9;
+const EDGE: i32 = 13;
+const ICON_SLOT: i32 = 28;
 const SIDE: i32 = 7; // of the arrow and the check mark, to the right edge
 const RIGHT: i32 = 26; // kept free after the label: the arrow of a submenu stands there
-const ICON_PX: i32 = 14;
-const GLYPH_PX: i32 = 14; // symbol glyphs follow DPI only, not text scale
-pub(super) const PAD: i32 = 5; // the corners of 8 end above the first row
-const HOVER_R: i32 = 6;
+const ICON_PX: i32 = 16;
+const GLYPH_PX: i32 = 16; // symbol glyphs follow DPI only, not text scale
+pub(super) const PAD: i32 = 8; // the corners of 11 end above the first row
+pub(super) const LANE: i32 = 5; // at both sides of a highlight
+const HOVER_R: i32 = 12;
 
 pub(super) fn hover_r() -> i32 { if style().square() { 0 } else { sc(HOVER_R) } }
 fn font(px: i32, weight: i32, face: &str) -> isize { crate::ui::font_px(sc(px), weight, face) }
@@ -103,6 +104,7 @@ unsafe fn shape() {
         if w < 8 || h < 8 { continue }
         halo::behind(hwnd, w, h, chrome::frame_inset(), chrome::radius());
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h) { continue }
+        if GLASS.get() { winrust_common::style::set_glass(hwnd, 0, Some(1)); }
         chrome::trim(hwnd, w, h); // custom: clip the light theme frame and keep rounded corners
         SHAPED.with(|c| {
             let mut a = c.get();
@@ -151,23 +153,45 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let di = &*(lp as *const DRAWITEMSTRUCT);
     shape(); // every popup loses its frame, extension items included
     let Some(e) = ours(di.CtlType, di.itemData) else { return false };
-    let (dc, r) = (di.hDC, di.rcItem);
+    if !GLASS.get() {
+        row(e, di, di.hDC);
+    } else {
+        thread_local!(static ROW: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+        ROW.with(|b| {
+            let (r, all) = (di.rcItem, RECT { left: 0, top: 0, right: di.rcItem.right - di.rcItem.left, bottom: di.rcItem.bottom - di.rcItem.top });
+            let dc = b.get(di.hDC, all.right, all.bottom);
+            if dc.is_null() { return; }
+            SetViewportOrgEx(dc, -r.left, -r.top, ptr::null_mut());
+            row(e, di, dc);
+            SetViewportOrgEx(dc, 0, 0, ptr::null_mut());
+            b.show_at(di.hDC, r.left, r.top, &all);
+        });
+    }
+    SetBkMode(di.hDC, TRANSPARENT as i32);
+    SetBkColor(di.hDC, pal().bg);
+    if e.sub {
+        let r = di.rcItem;
+        ExcludeClipRect(di.hDC, r.left, r.top, r.right, r.bottom); // keeps the system from painting its own arrow over ours
+    }
+    true
+}
+
+unsafe fn row(e: &super::Entry, di: &DRAWITEMSTRUCT, dc: HDC) {
+    let r = di.rcItem;
     let saved = SaveDC(dc);
     SetBkMode(dc, TRANSPARENT as i32);
     SetBkColor(dc, pal().bg);
     fill(dc, r, pal().bg, 0);
-    if chrome::is_pad(e) { RestoreDC(dc, saved); return true; }
+    if chrome::is_pad(e) { RestoreDC(dc, saved); return; }
     if e.sep {
         let y = (r.bottom - sc(SEP_H / 2 + 1)).max(r.top);
-        fill(dc, RECT { left: r.left + sc(PAD), top: y, right: r.right - sc(PAD), bottom: y + 1 }, pal().line, 0);
+        fill(dc, RECT { left: r.left + sc(EDGE), top: y, right: r.right - sc(EDGE), bottom: y + 1 }, pal().line, 0);
         RestoreDC(dc, saved);
-        SetBkMode(dc, TRANSPARENT as i32);
-        SetBkColor(dc, pal().bg);
-        return true;
+        return;
     }
     if di.itemState & ODS_SELECTED != 0 && !e.off {
         super::ghost::note(di);
-        fill(dc, RECT { left: r.left + sc(PAD), top: r.top, right: r.right - sc(PAD), bottom: r.bottom }, pal().active, hover_r());
+        fill(dc, RECT { left: r.left + sc(LANE), top: r.top, right: r.right - sc(LANE), bottom: r.bottom }, pal().active, hover_r());
     }
     let disabled = di.itemState & (ODS_GRAYED | ODS_DISABLED) != 0;
     let (label, shortcut) = parts(e);
@@ -202,10 +226,4 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     DeleteObject(f_txt);
     DeleteObject(f_glyph);
     RestoreDC(dc, saved);
-    SetBkMode(dc, TRANSPARENT as i32);
-    SetBkColor(dc, pal().bg);
-    if e.sub {
-        ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom); // keeps the system from painting its own arrow over ours
-    }
-    true
 }

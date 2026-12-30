@@ -53,9 +53,11 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
 pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shortcut: bool, at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
     let single = paths.len() == 1;
     unsafe {
-        let m = CreatePopupMenu();
+        let (m, rest) = (CreatePopupMenu(), CreatePopupMenu());
         let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
         let reuse = |id: u32, glyph: &'static str| if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label) };
+        // What is wanted now and then has one line together.
+        let less = |id: u32, glyph: &'static str| if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { menu::item(rest, id as usize, glyph, label, false) };
         if paths.len() <= MOST || paths.iter().all(|p| p.is_file()) {
             add(MENU_OPEN, "\u{E8E5}", open_label());
         }
@@ -79,33 +81,34 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", ar: "فتح باستخدام…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…", pl: "Otwórz za pomocą…"));
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
-        for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
+        for i in 0..WALLPAPER_SCREENS as u32 { less(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
         if link_tgt.is_some() {
             add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tw: "開啟檔案位置", uk: "Відкрити розташування файлу", pl: "Otwórz lokalizację pliku"));
         }
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ar: "قص", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати", pl: "Wytnij"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj"));
-        add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
-        let share_entries = share::append_submenu(m, paths);
+        menu::item(rest, MENU_COPY_PATH as usize, "\u{E71B}", copy_path_label(), false);
         if shortcut {
-            add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
-            if !ondesk::on() { add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()); }
+            menu::item(rest, MENU_SHORTCUT as usize, "\u{E71B}", create_shortcut_label(), false); // Windows' own is in the long menu only (#1888)
+            if !ondesk::on() { menu::item(rest, MENU_SHORTCUT_DESKTOP as usize, "\u{E71B}", send_to_desktop_label(), false); }
         }
         reuse(MENU_RENAME, "\u{E8AC}");
         add(MENU_DELETE, "\u{E74D}", t!("Удалить", "Delete", ar: "حذف", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити", pl: "Usuń"));
         menu::sep(m);
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
-        reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
-        reuse(MENU_CODE, "\u{E943}");
+        less(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
+        less(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
-        let _spots = extra.iter().any(|e| e.0 == MENU_LABEL).then(|| labels::append(m, &paths[0]));
+        let share_entries = share::append_submenu(m, paths);
+        let _spots = extra.iter().any(|e| e.0 == MENU_LABEL).then(|| labels::append(rest, &paths[0]));
+        less(MENU_CALC_SIZE, "\u{E9D9}");
+        less(MENU_CHECKSUM, "\u{E928}");
+        if GetMenuItemCount(rest) > 0 { menu::submenu(m, "\u{E712}", "More", rest); } else { DestroyMenu(rest); }
         menu::sep(m);
-        reuse(MENU_CALC_SIZE, "\u{E9D9}");
-        reuse(MENU_CHECKSUM, "\u{E928}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
-        add(MENU_MORE, "\u{E712}", more_label());
+        add(MENU_MORE, "\u{E8A7}", more_label());
         (menu::track_at(h, m, at) as u32, share_entries)
     }
 }
