@@ -13,6 +13,10 @@ question of Windows for an administrator, and not even that when it is started a
 | 5 | Nova is already the desktop of another user of this computer |
 | 6 | This Windows has no `ShellAppRuntime.exe`. Update Windows first |
 
+In a version of Windows that comes with Nova, permanent mode is on by itself when its setup runs this once at the first sign-in of the user
+(`FirstLogonCommands` of the answer file) and then restarts. Not from `SetupComplete.cmd`: that runs as Windows itself, before there is a user, and
+ends with 3. Started by hand, as from a download, Nova leaves permanent mode off until it is switched on in the settings.
+
 An update from the settings renews the program itself, but not the protected copies in `C:\Program Files\Nova Desktop`. To renew those too, run
 `"%LOCALAPPDATA%\Programs\Nova Desktop\nova-desktop.exe" --setup` once more after an update, or switch Permanent mode off and on again.
 
