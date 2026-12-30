@@ -54,6 +54,10 @@ choice!(
 );
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(
+    /// How Alt+Tab shows the windows: all of them in rows, or the chosen one large between its neighbours.
+    Switcher { Grid, Cards }
+);
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
@@ -162,6 +166,7 @@ pub struct General {
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub alt_tab: bool,
+    pub switcher: Switcher,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
@@ -542,6 +547,7 @@ impl Default for General {
             own_run: true,
             settings_key: 0,
             clock: Clock::Auto,
+            switcher: Switcher::Grid,
             week_starts_monday: true,
             power_screen: false,
         }

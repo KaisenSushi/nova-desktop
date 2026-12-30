@@ -624,6 +624,9 @@ impl Glass {
         }
         Ok(())
     }
+    pub fn is_bare(&self) -> bool {
+        self.bare.get()
+    }
     /// Show only the content, or all of the glass again.
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
         if self.bare.replace(on) == on {

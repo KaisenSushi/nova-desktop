@@ -271,6 +271,9 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Desktop menu"), "", cfg.general.own_desktop, |c| c.general.own_desktop ^= true);
             }
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
+            if cfg.general.alt_tab {
+                l.pick(tr("Alt+Tab shows"), "", picks!(cfg.general.switcher, general.switcher; tr("All in rows") => Switcher::Grid, tr("Cards") => Switcher::Cards));
+            }
             l.toggle(
                 tr("Clipboard history (Win+V)"),
                 if cfg.feeds.clipboard { "" } else { tr("Needs “Remember what I copy”") },

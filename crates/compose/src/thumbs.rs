@@ -54,6 +54,9 @@ pub struct Coming {
     pub zoom: Option<((f32, f32), f32, Duration)>,
     /// How long the ones before them take to fade.
     pub out: Duration,
+    /// Those that stay, but at another place or in another size, take this long to get there. The list is then
+    /// from the back to the front, and the smaller ones are darker.
+    pub glide: Duration,
 }
 /// The way of the glass: the point it holds on to at its goal, and where that point is until then,
 /// as `(seconds, x, y)` with position and speed.
@@ -130,6 +133,21 @@ fn zoom(t: &Tree, v: &IDCompositionVisual2, at: (f32, f32), from: f32, to: f32, 
     }
 }
 
+/// Darker or brighter, over a time or at once.
+fn light(t: &Tree, v: &IDCompositionVisual2, from: f32, to: f32, time: Duration) -> Result<()> {
+    unsafe {
+        let e = t.dev.cast::<IDCompositionDevice3>()?.CreateColorMatrixEffect()?;
+        for i in 0..3 {
+            if time.is_zero() {
+                e.SetMatrixElement2(i, i, to)?;
+            } else {
+                e.SetMatrixElement(i, i, &curve(t, from, to, Duration::ZERO, time)?)?;
+            }
+        }
+        v.SetEffect(&e)
+    }
+}
+
 struct Pic {
     source: isize,
     /// The place it was given, and the part of it that it fills.
@@ -142,6 +160,24 @@ struct Pic {
     off: (f32, f32),
     born: Instant,
     how: Coming,
+    bright: f32,
+    /// Its way to another place and size, once it had one.
+    way: Option<Way>,
+}
+/// From and to: the part of the size it was made in, how far it is from there, and how bright.
+#[derive(Clone, Copy)]
+struct Way {
+    from: [f32; 4],
+    to: [f32; 4],
+    start: Instant,
+    time: Duration,
+}
+impl Way {
+    fn now(&self) -> [f32; 4] {
+        let t = if self.time.is_zero() { 1.0 } else { (self.start.elapsed().as_secs_f64() / self.time.as_secs_f64()).min(1.0) };
+        let k = eased(t) as f32;
+        std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * k)
+    }
 }
 
 impl Thumbs {
@@ -167,7 +203,8 @@ impl Thumbs {
         if self.tree.is_none() {
             self.tree = unsafe {
                 (|| -> Result<Tree> {
-                    let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+                    // Only a device made this way knows effects.
+                    let dev: IDCompositionDesktopDevice = DCompositionCreateDevice3(None)?;
                     let _target = dev.CreateTargetForHwnd(self.win, true)?;
                     let host = dev.CreateVisual()?;
                     _target.SetRoot(&host)?;
@@ -197,18 +234,34 @@ impl Thumbs {
         let by = (path.to.0 - self.to.0, path.to.1 - self.to.1);
         let mut old = std::mem::take(&mut self.shown);
         self.missing.clear();
+        let most = list.iter().map(|x| x.1.w).fold(1.0, f32::max);
         for (source, at) in list {
+            let bright = if how.glide.is_zero() { 1.0 } else { (at.w / most).powi(2) };
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
             // pixels may have changed its size by one.
             let same = |p: &Pic| p.source == *source && (p.at.w - at.w).abs() < 1.5 && (p.at.h - at.h).abs() < 1.5;
-            let pic = match old.iter().position(same) {
+            let glides = |p: &Pic| !how.glide.is_zero() && p.source == *source && p.page.is_some();
+            let pic = match old.iter().position(|p| glides(p) || same(p)) {
+                Some(i) if glides(&old[i]) => {
+                    let mut p = old.remove(i);
+                    if let Some(t) = &self.tree {
+                        let _ = p.glide(t, *at, bright, how.glide);
+                    }
+                    Some(p)
+                }
                 Some(i) => {
                     let p = old.remove(i);
                     let d = (at.x - p.at.x, at.y - p.at.y);
                     Some(Pic { at: *at, ..p.moved(d) })
                 }
                 None => {
-                    let p = self.add(*source, *at, radius, how);
+                    let mut p = self.add(*source, *at, radius, how);
+                    if let (Some(p), Some(t)) = (&mut p, &self.tree) {
+                        p.bright = bright;
+                        if let (Some(v), true) = (&p.page, bright < 1.0) {
+                            let _ = light(t, v, bright, bright, Duration::ZERO);
+                        }
+                    }
                     if let (Some(Pic { page: Some(v), .. }), Some(t)) = (&p, &self.tree) {
                         if !how.time.is_zero() {
                             let _ = fade(t, v, 0.0, 1.0, how.wait, how.time);
@@ -224,6 +277,13 @@ impl Thumbs {
                 self.missing.push(*source);
             }
             self.shown.extend(pic);
+        }
+        if let Some(t) = self.tree.as_ref().filter(|_| !how.glide.is_zero()) {
+            for v in self.shown.iter().filter_map(|p| p.page.as_ref()) {
+                unsafe {
+                    let _ = t.host.RemoveVisual(v).and_then(|_| t.host.AddVisual(v, false, None));
+                }
+            }
         }
         self.going = std::mem::take(&mut self.going).into_iter().map(|(p, t)| (p.moved(by), t)).collect();
         for p in old {
@@ -263,7 +323,8 @@ impl Thumbs {
         let since = p.born.elapsed().saturating_sub(p.how.wait).as_secs_f64();
         let now = if p.how.time.is_zero() { 1.0 } else { eased((since / p.how.time.as_secs_f64()).min(1.0)) as f32 };
         let _ = fade(t, v, now, 0.0, Duration::ZERO, time);
-        if let Some(k) = size {
+        // One that has glided has a size of its own already; it only fades.
+        if let Some(k) = size.filter(|_| p.way.is_none()) {
             let _ = zoom(t, v, (self.from.0 - p.off.0, self.from.1 - p.off.1), 1.0, k, time);
         }
         self.going.push((p, Instant::now() + time));
@@ -335,12 +396,12 @@ impl Thumbs {
                     let seen = rect(x, y, all.right().min(at.right()).round() - x, all.bottom().min(at.bottom()).round() - y);
                     if let Ok(page) = place(t, &v, all, seen, k, radius, (l as f32, t0 as f32)) {
                         let _ = DwmUnregisterThumbnail(plain);
-                        return Some(Pic { source: src, at, fills: all, id, page: Some(page), off: (0.0, 0.0), born: Instant::now(), how });
+                        return Some(Pic { source: src, at, fills: all, id, page: Some(page), off: (0.0, 0.0), born: Instant::now(), how, bright: 1.0, way: None });
                     }
                     let _ = DwmUnregisterThumbnail(id);
                 }
             }
-            let p = Pic { source: src, at, fills: q, id: plain, page: None, off: (0.0, 0.0), born: Instant::now(), how };
+            let p = Pic { source: src, at, fills: q, id: plain, page: None, off: (0.0, 0.0), born: Instant::now(), how, bright: 1.0, way: None };
             p.put();
             Some(p)
         }
@@ -348,6 +409,30 @@ impl Thumbs {
 }
 
 impl Pic {
+    /// Go to another place and size from where it is now, also in the middle of the way before.
+    fn glide(&mut self, t: &Tree, at: Rect, bright: f32, time: Duration) -> Result<()> {
+        let Some(v) = &self.page else { return Ok(()) };
+        let from = self.way.map_or([1.0, self.off.0, self.off.1, self.bright], |w| w.now());
+        let size = self.way.map_or(1.0, |w| w.to[0]);
+        // Where it was made, from where it is supposed to be.
+        let base = ((self.at.x - self.off.0) / size, (self.at.y - self.off.1) / size, self.at.w / size);
+        let k = at.w / base.2;
+        let to = [k, at.x - base.0 * k, at.y - base.1 * k, bright];
+        self.at = at;
+        self.off = (to[1], to[2]);
+        self.bright = bright;
+        let _ = light(t, v, from[3], bright, time);
+        self.way = Some(Way { from, to, start: Instant::now(), time });
+        unsafe {
+            let s = t.dev.CreateScaleTransform()?;
+            let size = curve(t, from[0], to[0], Duration::ZERO, time)?;
+            s.SetScaleX(&size)?;
+            s.SetScaleY(&size)?;
+            v.SetTransform(&s)?;
+            v.SetOffsetX(&curve(t, from[1], to[1], Duration::ZERO, time)?)?;
+            v.SetOffsetY(&curve(t, from[2], to[2], Duration::ZERO, time)?)
+        }
+    }
     fn moved(mut self, by: (f32, f32)) -> Pic {
         self.fills = self.fills.offset(by.0, by.1);
         self.off = (self.off.0 + by.0, self.off.1 + by.1);
@@ -473,6 +558,27 @@ mod tests {
         assert_eq!((edge_of((160, 28), (886, 553)), edge_of((1936, 1037), (886, 553))), ((0, 0), (0, 0)));
     }
     #[test]
+    fn a_card_keeps_its_place_in_the_middle_of_the_way() {
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            let mut all = Thumbs::new(w.0 as _);
+            let t = all.tree().unwrap();
+            let at = rect(100.0, 50.0, 160.0, 100.0);
+            let mut p = Pic { source: 0, at, fills: at, id: 0, page: Some(t.dev.CreateVisual().unwrap()), off: (0.0, 0.0), born: Instant::now(), how: Coming::default(), bright: 1.0, way: None };
+            let seen = |p: &Pic| { let [k, x, y, _] = p.way.unwrap().to; rect(at.x * k + x, at.y * k + y, at.w * k, at.h * k) };
+            for to in [rect(300.0, 20.0, 320.0, 200.0), rect(700.0, 50.0, 160.0, 100.0), rect(10.0, 70.0, 80.0, 50.0)] {
+                p.glide(t, to, 0.5, Duration::from_millis(200)).unwrap();
+                let r = seen(&p);
+                assert!((r.x - to.x).abs() < 0.01 && (r.y - to.y).abs() < 0.01 && (r.w - to.w).abs() < 0.01 && (r.h - to.h).abs() < 0.01, "{to:?}");
+                let w = p.way.unwrap();
+                assert!((w.now()[1] - w.from[1]).abs() < (w.to[1] - w.from[1]).abs(), "it has only just set out");
+            }
+            t.dev.Commit().unwrap();
+            drop(all);
+            let _ = DestroyWindow(w);
+        }
+    }
+    #[test]
     fn the_curve_starts_fast_and_arrives() {
         assert!(eased(0.0) < 0.001 && eased(1.0) > 0.999);
         assert!(eased(0.3) > 0.7);
@@ -487,6 +593,8 @@ mod tests {
             let v = t.dev.CreateVisual().unwrap();
             fade(t, &v, 0.0, 1.0, Duration::from_millis(40), Duration::from_millis(140)).unwrap();
             zoom(t, &v, (5.0, 5.0), 0.93, 1.0, Duration::from_millis(140)).unwrap();
+            light(t, &v, 1.0, 0.6, Duration::from_millis(140)).unwrap();
+            light(t, &v, 0.6, 0.6, Duration::ZERO).unwrap();
             let x = along(t, [(0.0, -50.0, 0.0), (0.03, -30.0, 900.0), (0.06, 0.0, 0.0)].into_iter()).unwrap();
             t.host.SetOffsetX(&x).unwrap();
             t.dev.Commit().unwrap();

@@ -695,6 +695,11 @@ impl Overlay {
                     let r = rect_of(&p);
                     let over = matches!(p.what, What::Menu(_)) && lower.iter().any(|b| b.x < r.right() && r.x < b.right() && b.y < r.bottom() && r.y < b.bottom());
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor, over)?;
+                    // The cards of Alt+Tab float freely.
+                    if p.what == What::Switcher && views::switcher::cards(st) {
+                        s.glass.flat(true)?;
+                        s.glass.bare(true, Duration::ZERO)?;
+                    }
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
@@ -715,7 +720,7 @@ impl Overlay {
                         s.glass.move_to(full, Some(smooth_motion::Spring::new(spring.omega, 1.0)))?;
                     }
                     if !s.page.out.thumbs.is_empty() {
-                        opened = Some(Coming { wait: Duration::ZERO, time, zoom: Some((from, 0.93, time)), out: Duration::ZERO });
+                        opened = Some(Coming { wait: Duration::ZERO, time, zoom: Some((from, 0.93, time)), ..Default::default() });
                     }
                     *slot = Some(s);
                 }
@@ -735,7 +740,9 @@ impl Overlay {
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
-            self.pictures(motion, opened);
+            // The cards of Alt+Tab glide and grow; anything else is there at once.
+            let glide = if views::switcher::cards(st) && panel.as_ref().is_some_and(|p| p.what == What::Switcher) { motion.popover().mul_f32(1.7) } else { Duration::ZERO };
+            self.pictures(motion, opened, glide);
         }
         self.mask(st);
         Ok(())
@@ -832,7 +839,7 @@ impl Overlay {
     }
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand.
     /// They come with the glass that `opened`, or with the new page of one that was there.
-    fn pictures(&mut self, motion: Motion, opened: Option<Coming>) {
+    fn pictures(&mut self, motion: Motion, opened: Option<Coming>, glide: Duration) {
         let list = self.wanted_pictures();
         if list.is_empty() {
             // With the glass, or with the page that was on it.
@@ -846,8 +853,8 @@ impl Overlay {
             let (out, into) = (motion.content_out(), motion.content_in());
             // From one app to the next the new ones are there at once, over those on their way out.
             let (wait, time) = if on.is_some_and(|s| matches!(s.what, What::Windows(_))) { (Duration::ZERO, into / 2) } else { (out / 2, into) };
-            let page = Coming { wait, time, zoom: Some((path.to, 0.95, into * 3)), out };
-            self.thumbs.show(&list, 9.0 * self.scale, opened.unwrap_or(page), &path);
+            let page = Coming { wait, time, zoom: Some((path.to, 0.95, into * 3)), out, glide };
+            self.thumbs.show(&list, 9.0 * self.scale, Coming { glide, ..opened.unwrap_or(page) }, &path);
         }
         // A window that has just come up, or is busy, may have its picture a moment later.
         self.again = (!self.thumbs.missing().is_empty()).then(|| (Instant::now() + AGAIN, 10));
@@ -886,7 +893,7 @@ impl Overlay {
             f.front(self.show);
         }
         win::visible(*win, true);
-        let how = Coming { wait: Duration::ZERO, time: motion.content_in(), zoom: None, out: motion.content_in() };
+        let how = Coming { wait: Duration::ZERO, time: motion.content_in(), zoom: None, out: motion.content_in(), ..Default::default() };
         t.show(&[(h, r)], if full { 0.0 } else { 8.0 * self.m.scale }, how, &Path::default());
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
@@ -1233,7 +1240,7 @@ impl Overlay {
         let mut next = None;
         let mut count = 0;
         for s in self.bar.iter().map(|b| &b.1).chain(self.pop.iter()).chain(self.sheet.iter()).chain(self.menu.iter()).chain(self.tip.iter()) {
-            let island = matches!(s.what, What::Island(_));
+            let island = matches!(s.what, What::Island(_)) || s.glass.is_bare();
             s.glass.panel_rim(island);
             if island { s.glass.native_underlay(false); continue; }
             let shape = s.glass.shape(now);
