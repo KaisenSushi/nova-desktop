@@ -47,6 +47,7 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Eight pages of settings instead of ten, in groups, without what was there twice or hardly ever used.
 - Icons as large as those of Windows.
 - App icons as they are, or as one set: the sign of each app on a tile of the same shape, dark, of clear glass, or in the highlight colour.
+- A right-click on the power button in Start and in the quick settings opens its menu too.
 - Settings, Appearance, Corners of all apps: like Windows, square, or round and how round, for the windows and menus of every program. It uses
   dwm-radius by nohuto, which is fetched and checked when it is first asked for, and changes a file of Windows.
 - The left bar of the file window has thin lines below Home and above This PC, as Explorer has.

@@ -246,7 +246,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
-    ui.icon_button(foot.cut_right(36.0).center(32.0, 32.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
+    ui.icon_button(foot.cut_right(36.0).center(32.0, 32.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))).alt = Act::Open(What::Menu(Menu::Power));
     ui.icon_button(foot.cut_right(36.0).center(32.0, 32.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0).center(32.0, 32.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
     if let Some(b) = &st.battery {

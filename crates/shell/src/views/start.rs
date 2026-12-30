@@ -181,7 +181,11 @@ pub fn draw(ui: &mut Ui) {
     ] {
         let b = foot.cut_right(40.0).center(36.0, 36.0);
         ui.sign(gl, b, 16.0, c.dim);
-        ui.spot(b, l, 18.0, act).tip = Some(l.into());
+        let s = ui.spot(b, l, 18.0, act);
+        s.tip = Some(l.into());
+        if gl == g::POWER {
+            s.alt = s.act.clone();
+        }
     }
 }
 fn recent(st: &State) -> usize {
