@@ -636,6 +636,19 @@ pub fn owner() -> Option<u32> {
     let h = unsafe { FindWindowW(HOST, &home()) }.ok()?;
     Some(smooth_platform::wins::pid(h)).filter(|p| *p != 0)
 }
+/// Ask this very bar to end, whoever it belongs to: an administrator who lends his rights has a data folder of his own.
+pub fn quit(pid: u32) -> bool {
+    let mut h = HWND::default();
+    unsafe {
+        while let Ok(next) = FindWindowExW(None, Some(h).filter(|h| !h.is_invalid()), HOST, None) {
+            if smooth_platform::wins::pid(next) == pid {
+                return PostMessageW(Some(next), call_message(), WPARAM(Call::Quit as usize), LPARAM(0)).is_ok();
+            }
+            h = next;
+        }
+    }
+    false
+}
 /// Is it there, and does it answer?
 pub fn up() -> bool {
     unsafe {

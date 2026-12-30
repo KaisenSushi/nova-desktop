@@ -528,6 +528,11 @@ impl App {
                 self.leave_colour();
                 self.set(|c| f(c))
             }
+            Act::Corners(to) => {
+                self.st.corners.1 = to;
+                self.dirty |= topic::VIEW;
+            }
+            Act::CornersApply => crate::corners::apply(self.st.corners.1, self.run.trial),
             Act::Permanent(_) if self.st.permanent.busy => {}
             Act::Permanent(on) => self.permanent(on),
             Act::PermanentLater => {

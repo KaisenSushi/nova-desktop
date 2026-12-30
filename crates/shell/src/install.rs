@@ -235,6 +235,9 @@ pub fn uninstall() -> Done {
     if shell {
         crate::wrapper::hand_back();
     }
+    if !crate::corners::give_back() {
+        return Err(wrong(tr("The corners of all apps could not be given back to Windows. Nova Desktop was not removed.")));
+    }
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     crate::parts::give_folders();

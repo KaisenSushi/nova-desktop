@@ -131,6 +131,7 @@ pub enum Slide {
     EdgeGap,
     Corners,
     PanelCorners,
+    AllCorners,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +250,9 @@ pub enum Act {
     Autostart(bool),
     /// Be the shell of Windows from the next sign-in on, or not any more.
     Permanent(bool),
+    /// The corners of all windows, chosen but not yet applied.
+    Corners(Option<u8>),
+    CornersApply,
     PermanentLater,
     /// Archives open in the built-in file manager, or in the program Windows has for them.
     /// Ends what runs in the background for nothing.
@@ -472,6 +476,8 @@ pub struct State {
     pub main: isize,
     pub autostart: bool,
     pub permanent: Permanent,
+    /// The corners of all windows, as they are and as they are wanted. `None`: as Windows made them.
+    pub corners: (Option<u8>, Option<u8>),
     /// Cleaning up (`None`), or the memory that gave.
     pub freed: Option<Option<u64>>,
     pub update: crate::update::Stage,
@@ -598,6 +604,7 @@ impl State {
             main: 0,
             autostart: false,
             permanent: Permanent::default(),
+            corners: (None, None),
             freed: None,
             update: Default::default(),
         }

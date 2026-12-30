@@ -302,6 +302,7 @@ impl App {
             crate::install::keys_run();
         }
         st.autostart = crate::install::autostart();
+        st.corners = (crate::corners::now(), crate::corners::now());
         st.permanent = Permanent { on: crate::permanent::chosen(), active: shell::active(), ..Default::default() };
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),

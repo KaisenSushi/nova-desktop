@@ -325,7 +325,12 @@ fn next(time: Duration) -> Option<Process> {
             return Some(p);
         }
         // Nobody is on the way: the new version is started by the old file, which is there for as long.
-        if since.elapsed() > Duration::from_secs(4) && !winrust_common::proc::list().iter().any(|(_, n)| n.to_lowercase().ends_with(".old.exe") && n.to_lowercase().starts_with("nova-desktop")) {
+        // While the corners of all windows are changed, the program that asked for it is the next bar (`corners.rs`).
+        let coming = |(pid, name): &(u32, String)| {
+            let name = name.to_lowercase();
+            name.starts_with("nova-desktop") && (name.ends_with(".old.exe") || winrust_common::proc::cmdline(*pid).is_some_and(|c| c.contains(&format!("{} ", crate::corners::FLAG))))
+        };
+        if since.elapsed() > Duration::from_secs(4) && !winrust_common::proc::list().iter().any(coming) {
             return win::owner().and_then(Process::open);
         }
         std::thread::sleep(Duration::from_millis(200));

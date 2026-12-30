@@ -289,6 +289,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.permanent = crate::state::Permanent { on: true, ..Default::default() };
                 What::Settings(Page::General)
             }
+            Some(("settings", "corners")) => {
+                st.corners = (Some(10), Some(24));
+                What::Settings(Page::Look)
+            }
             Some(("menu", "permanent")) => {
                 st.permanent = crate::state::Permanent { on: true, active: true, ..Default::default() };
                 What::Menu(Menu::Bar)

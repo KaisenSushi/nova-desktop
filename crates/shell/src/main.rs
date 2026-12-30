@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod autostart;
 mod clips;
+mod corners;
 mod drop;
 mod guard;
 mod icons;
@@ -123,6 +124,9 @@ fn main() {
         "--install" => end(install::install()),
         "--setup" => std::process::exit(install::setup() as i32),
         "--uninstall" => end(install::uninstall()),
+        corners::SET => std::process::exit(corners::set(arg(1), arg(2).parse().unwrap_or(0)) as i32),
+        corners::FLAG if corners::change(arg(1)) => run(arg(2) == "--try"),
+        corners::FLAG => {}
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

@@ -653,6 +653,10 @@ impl App {
             Slide::Tint => self.set_tint(0.3 + 0.65 * v),
             Slide::EdgeGap => self.set(|c| c.bar.edge_gap = (f32::from(Bar::GAP_MAX) * v).round() as u8),
             Slide::PanelCorners => self.set(|c| c.bar.panel_corners = (f32::from(Bar::PANEL_CORNERS_MAX) * v).round() as u8),
+            Slide::AllCorners => {
+                self.st.corners.1 = Some((f32::from(crate::corners::MOST) * v).round().max(1.0) as u8);
+                self.dirty |= topic::VIEW;
+            }
             Slide::Corners => self.set(|c| c.bar.corners = (f32::from(Bar::CORNERS_MAX) * v).round() as u8),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

@@ -296,6 +296,21 @@ fn rows(l: &mut List, p: Page) {
                     l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("How solid the glass is"), Slide::Tint);
                 }
             }
+            l.section(tr("Corners of all apps"));
+            let (now, want) = st.corners;
+            let round = want.or(now).filter(|r| *r > 0).unwrap_or(12);
+            l.choose(tr("Windows and menus"), "", &[
+                (tr("Like Windows").into(), want.is_none(), Act::Corners(None)),
+                (tr("Square").into(), want == Some(0), Act::Corners(Some(0))),
+                (tr("Round").into(), want.is_some_and(|r| r > 0), Act::Corners(Some(round))),
+            ]);
+            if let Some(r) = want.filter(|r| *r > 0) {
+                l.gap_slider(tr("How round"), r, crate::corners::MOST, Slide::AllCorners);
+            }
+            if want != now {
+                l.note(tr("This changes a file of Windows and keeps the original. Updates of Windows can undo it, and the anti-cheat of a game may object. It uses dwm-radius by nohuto."));
+                l.button(tr("Change the corners"), tr("Save your work first. The screen goes black for a moment."), tr("Apply"), Act::CornersApply);
+            }
             l.section(tr("App icons"));
             l.pick(tr("Style"), "", picks!(cfg.look.icons, look.icons; tr("Original") => Icons::Original, tr("Dark") => Icons::Dark, tr("Clear") => Icons::Clear, tr("Tinted") => Icons::Tinted));
             l.section(tr("Colours"));

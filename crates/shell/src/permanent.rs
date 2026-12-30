@@ -831,6 +831,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
     }
+    /// A file that is not there, also where Nova is the shell of the computer that runs the tests.
+    fn gone() -> &'static Path {
+        Path::new(r"C:\Nova is not here\nova-shell.exe")
+    }
     /// The user is one of those the script finds.
     fn small(name: &str) -> Small {
         let mut s = Small::new(name);
@@ -850,14 +854,14 @@ mod tests {
             take(r, &w, &p, true).unwrap();
             assert!(left(r));
             // Our file is not there, so the task of Windows does the same as the user by hand.
-            let said = run_script(&s, &w, look);
+            let said = run_script(&s, gone(), look);
             assert!(!left(r), "{said}");
             let now: Vec<String> = s.all().into_iter().filter(|l| !l.contains("(Default)")).collect();
             assert_eq!(now, before, "{said}");
             // The one who runs these tests has a desktop, so nothing is restarted.
             assert_eq!((said.contains("explorer"), said.contains("restart")), (!look, false), "{said}");
             // Once more, as at every sign-in from now on: nothing to do, and no restart.
-            let again = run_script(&s, &w, true);
+            let again = run_script(&s, gone(), true);
             assert!(again.trim().is_empty() && s.all().len() >= before.len(), "{again}");
         }
     }
@@ -876,12 +880,12 @@ mod tests {
         }
         let before = s.all();
         for look in [false, true] {
-            let said = run_script(&s, &files().0, look);
+            let said = run_script(&s, gone(), look);
             assert_eq!(s.all(), before, "{said}");
         }
         // And the other user's shell stays when ours goes.
         util::reg_set_text(HKEY_CURRENT_USER, &r.options("explorer.exe"), "Debugger", "\"C:\\Program Files\\Nova Desktop\\nova-shell.exe\" --intercept-explorer").unwrap();
-        let said = run_script(&s, &files().0, true);
+        let said = run_script(&s, gone(), true);
         assert_eq!((r.debugger("explorer.exe"), r.shell().as_deref(), r.mapped().as_deref()), (None, Some(exe), Some(EACH)), "{said}");
     }
     #[test]
