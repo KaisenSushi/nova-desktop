@@ -84,10 +84,11 @@ pub fn put(from: &Path, to: &Path) -> Done {
     if same() == Some(true) {
         return Ok(());
     }
-    let old = to.with_extension("old.exe");
-    let _ = std::fs::remove_file(&old);
+    // The one before that may be running still, under the first of these names.
+    let free = |f: &PathBuf| std::fs::remove_file(f).is_ok() || !f.exists();
+    let old = std::iter::once("old.exe".to_string()).chain((2..12).map(|n| format!("old{n}.exe"))).map(|e| to.with_extension(e)).find(free);
     if to.exists() && std::fs::remove_file(to).is_err() {
-        std::fs::rename(to, &old).map_err(wrong)?;
+        std::fs::rename(to, old.unwrap_or_else(|| to.with_extension("old.exe"))).map_err(wrong)?;
     }
     std::fs::copy(from, to).map(drop).map_err(wrong)
 }
@@ -272,5 +273,33 @@ pub fn failed(e: &Error) {
     }
     unsafe {
         MessageBoxW(None, &HSTRING::from(e.message()), w!("Nova Desktop"), MB_OK | MB_ICONERROR);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Two updates while the desktop goes on with the version before both.
+    #[test]
+    fn a_program_that_runs_steps_aside_more_than_once() {
+        let d = std::env::temp_dir().join(format!("nova-put-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (to, next) = (d.join("p.exe"), d.join("next.exe"));
+        std::fs::copy(std::env::var("SystemRoot").unwrap() + r"\System32\ping.exe", &to).unwrap();
+        let mut running = vec![];
+        for n in 0..3u8 {
+            running.push(Command::new(&to).args(["-n", "30", "127.0.0.1"]).creation_flags(CREATE_NO_WINDOW.0).stdout(std::process::Stdio::null()).spawn().unwrap());
+            let mut b = std::fs::read(std::env::var("SystemRoot").unwrap() + r"\System32\ping.exe").unwrap();
+            b.push(n);
+            std::fs::write(&next, &b).unwrap();
+            put(&next, &to).unwrap();
+            assert_eq!(std::fs::read(&to).unwrap(), b);
+        }
+        for mut p in running {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
