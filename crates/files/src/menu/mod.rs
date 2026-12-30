@@ -165,7 +165,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
         .then_some(dx as f32 / 96.0);
     // Windows lets a menu come up out of a picture of it, in which glass is black.
     let how = TPM_RETURNCMD | TPM_RIGHTBUTTON | if much > 0 { TPM_NOANIMATION } else { sprout::no_other() };
-    let id = with_popup_scale(scale, || ghost::picked(|| {
+    let id = with_popup_scale(scale, || ghost::picked(true, || {
         GLASS.set(much > 0);
         struct Over;
         impl Drop for Over { fn drop(&mut self) { GLASS.set(false); } }

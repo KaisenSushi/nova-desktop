@@ -1,6 +1,7 @@
 //! What stays of a picked row for a moment: its highlight, and nothing round it. Windows fades out a copy of the whole
 //! row instead, with the ground of the menu at both ends of it, so its own way is off while one of our menus is open.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Instant;
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 
@@ -23,18 +24,27 @@ pub(super) unsafe fn note(di: &DRAWITEMSTRUCT) {
     }
 }
 
-/// Shows a menu through `track`, which returns the picked id, and lets the picked row fade out.
-pub unsafe fn picked(track: impl FnOnce() -> i32) -> i32 {
+/// What Windows does with every menu, and what of it is off for now. It counts for all programs, so a crash puts it back too.
+const WAYS: [(u32, u32); 2] = [(SPI_GETSELECTIONFADE, SPI_SETSELECTIONFADE), (SPI_GETMENUANIMATION, SPI_SETMENUANIMATION)];
+static OFF: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
+unsafe fn back(i: usize) { if OFF[i].swap(false, SeqCst) { SystemParametersInfoW(WAYS[i].1, 0, 1 as _, 0); } }
+/// For the crash hooks: the program ends without coming back from the menu.
+pub(crate) unsafe fn restore() { for i in 0..WAYS.len() { back(i); } }
+
+/// Shows a menu through `track`, which returns the picked id, and lets the picked row fade out. `own`: it is drawn by us.
+pub unsafe fn picked(own: bool, track: impl FnOnce() -> i32) -> i32 {
     LAST.set(None);
     // A submenu comes with its own animation, whatever the menu was told, and that puts white where ours has not been yet.
-    let ways = [(SPI_GETSELECTIONFADE, SPI_SETSELECTIONFADE), (SPI_GETMENUANIMATION, SPI_SETMENUANIMATION)].map(|(get, set)| {
+    let ours = [true, own].into_iter().enumerate().map(|(i, wanted)| {
         let mut on = 0i32;
-        SystemParametersInfoW(get, 0, (&raw mut on).cast(), 0);
-        if on != 0 { SystemParametersInfoW(set, 0, ptr::null_mut(), 0); }
-        (set, on != 0)
-    });
+        SystemParametersInfoW(WAYS[i].0, 0, (&raw mut on).cast(), 0);
+        let off = wanted && on != 0;
+        if off { OFF[i].store(true, SeqCst); SystemParametersInfoW(WAYS[i].1, 0, ptr::null_mut(), 0); }
+        off
+    }).collect::<Vec<_>>();
     let id = track();
-    for (set, on) in ways { if on { SystemParametersInfoW(set, 0, 1 as _, 0); } }
+    for (i, off) in ours.into_iter().enumerate() { if off { back(i); } }
     if let Some(row) = LAST.take().filter(|r| id != 0 && r.id == id as u32 && winrust_common::motion::enabled()) { fade(row); }
     id
 }

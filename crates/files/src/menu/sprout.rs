@@ -65,6 +65,7 @@ pub(super) unsafe fn message(win: HWND, m: u32) {
         // it here, what is uncovered after that stays white.
         let at = from(menu, size);
         RedrawWindow(menu, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        if !growing(win) { return; }
         show(menu, size, at, 0.0);
         cloak(menu, false);
         ALL.with_borrow_mut(|v| if let Some(g) = v.iter_mut().find(|g| g.win == win) { (g.at, g.since, g.begun) = (at, Instant::now(), true) });

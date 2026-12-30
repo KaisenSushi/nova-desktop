@@ -22,6 +22,7 @@ unsafe extern "system" fn native_crash_log(ei: *const windows::Win32::System::Di
     unsafe {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Storage::FileSystem::{CreateFileW, WriteFile, FILE_APPEND_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS};
+    crate::menu::ghost::restore();
     let Some(path) = NATIVE_CRASH_LOG_PATH.get() else { return 1 };
     let (mut code, mut addr) = (0usize, 0usize);
     if !ei.is_null() {
@@ -69,6 +70,7 @@ pub(super) fn install() {
     // panic = abort in this workspace: without a hook the message dies with the process and a crash in a window proc
     // would be undiagnosable (WER is disabled by the debloat plugin)
     std::panic::set_hook(Box::new(move |info| {
+        unsafe { crate::menu::ghost::restore() };
         let Some(path) = panic_log.as_ref() else { return };
         let msg = if let Some(s) = info.payload().downcast_ref::<&str>() { s.to_string() }
             else if let Some(s) = info.payload().downcast_ref::<String>() { s.clone() } else { "panic".into() };

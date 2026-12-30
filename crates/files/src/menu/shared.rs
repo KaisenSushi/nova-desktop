@@ -32,7 +32,7 @@ pub fn show(h: HWND, rows: &[Row], at: POINT, button: Option<RECT>) -> i32 {
 }
 
 /// For a menu that is shown in another way: `track` returns the picked id.
-pub fn picked(track: impl FnOnce() -> i32) -> i32 { unsafe { ghost::picked(track) } }
+pub fn picked(track: impl FnOnce() -> i32) -> i32 { unsafe { ghost::picked(true, track) } }
 
 /// For WM_MEASUREITEM and WM_DRAWITEM of the window that shows it.
 pub fn message(h: HWND, m: u32, lp: LPARAM) -> bool { unsafe { super::message(h, m, lp) } }

@@ -100,7 +100,7 @@ pub(super) fn confirm_drop_menu(main: isize, pt: &POINTL, action: &str) -> bool 
         AppendMenuW(menu, MF_STRING, 1, wide(action).as_ptr());
         AppendMenuW(menu, MF_STRING, 0, wide(cancel).as_ptr());
         SysSetFg(main as _);
-        let cmd = crate::menu::ghost::picked(|| TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null()));
+        let cmd = crate::menu::ghost::picked(false, || TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null()));
         DestroyMenu(menu);
         cmd == 1
     }
