@@ -1,3 +1,10 @@
+## 0.3.1
+
+- The right-click menu of the desktop is tidier: View has the icon size and what is shown, Sort by has everything about arranging icons, and
+  what is rarely changed is under View, More options. New fence is under New.
+- Submenus no longer have a white edge, and open out of the row they belong to.
+- The highlighted row of a menu is always highlighted as a whole.
+
 ## 0.3.0
 
 - The apps from last time: after signing in Nova asks whether to open them again, and puts their windows where they were. It can also do that

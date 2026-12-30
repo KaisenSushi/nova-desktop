@@ -40,12 +40,17 @@ unsafe fn cloak(menu: HWND, on: bool) {
 /// The menu has come up, and `win` is the window behind it. Its region is that of the whole menu already.
 pub(super) unsafe fn begin(menu: HWND, win: HWND, size: (i32, i32)) {
     if !winrust_common::motion::enabled() { return; }
-    let (mut r, mut p) = (RECT::default(), POINT::default());
-    if GetWindowRect(menu, &mut r) == 0 || GetCursorPos(&mut p) == 0 { return; }
-    let part = |v: i32, from: i32, all: i32| ((v - from) as f32 / all.max(1) as f32).clamp(0.0, 1.0);
     cloak(menu, true);
-    ALL.with_borrow_mut(|v| v.push(Growing { menu, win, size, at: (part(p.x, r.left, size.0), part(p.y, r.top, size.1)), since: Instant::now(), begun: false, seen: Arc::new(AtomicBool::new(true)) }));
+    ALL.with_borrow_mut(|v| v.push(Growing { menu, win, size, at: (0.0, 0.0), since: Instant::now(), begun: false, seen: Arc::new(AtomicBool::new(true)) }));
     if PostMessageW(win, BEGIN, 0, 0) == 0 { end(win); }
+}
+
+/// Where the pointer is on the menu, or next to it, as parts of its size.
+unsafe fn from(menu: HWND, size: (i32, i32)) -> (f32, f32) {
+    let (mut r, mut p) = (RECT::default(), POINT::default());
+    if GetWindowRect(menu, &mut r) == 0 || GetCursorPos(&mut p) == 0 { return (0.0, 0.0); }
+    let part = |v: i32, from: i32, all: i32| ((v - from) as f32 / all.max(1) as f32).clamp(0.0, 1.0);
+    (part(p.x, r.left, size.0), part(p.y, r.top, size.1))
 }
 
 /// Is the menu before `win` still growing?
@@ -56,10 +61,13 @@ pub(super) unsafe fn message(win: HWND, m: u32) {
     seen.store(true, SeqCst);
     if since.elapsed() > LAST { return end(win); }
     if m == BEGIN {
-        UpdateWindow(menu);
+        // A submenu has its place only now. Windows copies its rows to it bit by bit, and only where it is seen: without drawing all of
+        // it here, what is uncovered after that stays white.
+        let at = from(menu, size);
+        RedrawWindow(menu, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         show(menu, size, at, 0.0);
         cloak(menu, false);
-        ALL.with_borrow_mut(|v| if let Some(g) = v.iter_mut().find(|g| g.win == win) { (g.since, g.begun) = (Instant::now(), true) });
+        ALL.with_borrow_mut(|v| if let Some(g) = v.iter_mut().find(|g| g.win == win) { (g.at, g.since, g.begun) = (at, Instant::now(), true) });
         // With the screen, which is faster than any timer. The menu has the thread for itself, and only one message waits at a time.
         let to = win as usize;
         let _ = std::thread::Builder::new().name("menu-grow".into()).spawn(move || {
@@ -105,6 +113,7 @@ unsafe fn show(menu: HWND, size: (i32, i32), at: (f32, f32), part: f32) {
 pub(super) unsafe fn end(win: HWND) {
     let Some(g) = ALL.with_borrow_mut(|v| v.iter().position(|g| g.win == win).map(|i| v.swap_remove(i))) else { return };
     chrome::trim(g.menu, g.size.0, g.size.1);
+    RedrawWindow(g.menu, ptr::null(), ptr::null_mut(), RDW_INVALIDATE); // a row picked out on the way was drawn only as far as it was seen
     cloak(g.menu, false);
 }
 

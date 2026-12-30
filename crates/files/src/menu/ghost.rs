@@ -26,11 +26,15 @@ pub(super) unsafe fn note(di: &DRAWITEMSTRUCT) {
 /// Shows a menu through `track`, which returns the picked id, and lets the picked row fade out.
 pub unsafe fn picked(track: impl FnOnce() -> i32) -> i32 {
     LAST.set(None);
-    let mut fades = 0i32;
-    SystemParametersInfoW(SPI_GETSELECTIONFADE, 0, (&raw mut fades).cast(), 0);
-    if fades != 0 { SystemParametersInfoW(SPI_SETSELECTIONFADE, 0, ptr::null_mut(), 0); }
+    // A submenu comes with its own animation, whatever the menu was told, and that puts white where ours has not been yet.
+    let ways = [(SPI_GETSELECTIONFADE, SPI_SETSELECTIONFADE), (SPI_GETMENUANIMATION, SPI_SETMENUANIMATION)].map(|(get, set)| {
+        let mut on = 0i32;
+        SystemParametersInfoW(get, 0, (&raw mut on).cast(), 0);
+        if on != 0 { SystemParametersInfoW(set, 0, ptr::null_mut(), 0); }
+        (set, on != 0)
+    });
     let id = track();
-    if fades != 0 { SystemParametersInfoW(SPI_SETSELECTIONFADE, 0, 1 as _, 0); }
+    for (set, on) in ways { if on { SystemParametersInfoW(set, 0, 1 as _, 0); } }
     if let Some(row) = LAST.take().filter(|r| id != 0 && r.id == id as u32 && winrust_common::motion::enabled()) { fade(row); }
     id
 }

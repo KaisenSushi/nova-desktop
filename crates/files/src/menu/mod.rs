@@ -104,6 +104,9 @@ pub unsafe fn item_off(m: HMENU, id: usize, glyph: &'static str, label: &str) {
     insert_as(m, id, label, glyph, false, false, std::ptr::null_mut(), true);
 }
 
+/// The rows inserted from here on are in menus without any icon: no room is kept for one.
+pub(crate) fn no_icons(on: bool) { BARE.set(on); }
+
 pub unsafe fn sep(m: HMENU) {
     // What stood between two of them may be missing.
     let mut mi: MENUITEMINFOW = std::mem::zeroed();
