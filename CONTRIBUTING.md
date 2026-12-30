@@ -24,8 +24,9 @@ cargo test --workspace
 - A change to a view comes with a picture: `nova-desktop --render home out.png`, dark and light.
 - Nothing may run while nothing happens. After a change to timers or animations, look at the processor time of an idle copy.
 - Anything near the taskbar must survive `taskkill /F` at any moment.
-- `unsafe` stays in `platform`, `compose` and the few window files of `shell`, close to the call that needs it.
-- Texts of the interface go through `tr("…")`. English is the key and for now the only language; another one is a file in `crates/core/src/lang`, one line for each text.
+- `unsafe` stays close to the call that needs it: in `platform`, `compose`, `dark` and the window files of `shell`. The code from WinRust (`files`,
+  `picker`, `common`) has it throughout.
+- Texts of the interface go through `tr("…")`, except in the code from WinRust, which has its own `t!` with the translations beside it. English is the key and for now the only language; another one is a file in `crates/core/src/lang`, one line for each text.
 - New dependencies need a reason. There are few on purpose.
 
 ## Making a release

@@ -10,7 +10,9 @@ This is the map: what the parts are, which rules hold them together, and the rea
 3. **What moves is moved by the compositor.** The program says where things should end up; Windows' own compositor gets them
    there, on its own thread and at the refresh rate of each screen. A busy program does not make a movement stutter.
 4. **What can be decided without Windows is decided in `core`** and has tests.
-5. **No guest code in other programs.** No injection, no hooks inside other processes, no changed system files.
+5. **No guest code in other programs**, and never in a game. There are two exceptions, both off until somebody turns them on and an administrator agrees:
+   the dark look of old windows loads a small library into the tools of Windows on its list (`crates/dark`, `shell/src/dark.rs`), and the corners of all
+   apps change a file of Windows and keep the original (`shell/src/corners.rs`).
 
 ## Crates
 
@@ -21,6 +23,10 @@ compose  glass, text, small moving parts     ┘
 core     settings, dates, search, parsers, which button belongs to which window
 platform windows, keys, sound, media, network, notifications, taskbar, tray
 shell    state, views, input, and the loop that ties them together
+files    the file explorer, from WinRust       ┐
+picker   choosing files and folders            ├ MIT or Apache-2.0, see licenses/winrust
+common   what those two share                  ┘
+dark     the library for old windows of Windows
 ```
 
 `compose` knows nothing about the shell, `platform` draws nothing, and `core` has no Windows in it.

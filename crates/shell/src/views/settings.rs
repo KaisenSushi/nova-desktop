@@ -598,7 +598,7 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Your data"), tr("Notes, clipboard and screen time stay in one folder on this PC"), tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
             l.note(tr("There is no account and no tracking. Only what you switch on goes online: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Nova Desktop looks for a new version only when you press the button above."));
             l.section(tr("Credits"));
-            l.note(tr("Based on Smooth Desktop (GPL 3.0) and WinRust (MIT or Apache 2.0). Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+            l.note(tr("Based on Smooth Desktop and Smooth (GPL 3.0) and WinRust (MIT or Apache 2.0). Free software under the GPL 3.0 licence, without any warranty. An independent project, not connected with Microsoft."));
         }
     }
 }

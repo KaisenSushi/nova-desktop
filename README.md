@@ -1,7 +1,7 @@
 # Nova Desktop
 
 A black and white desktop for Windows 11: the taskbar, Start, search, the file explorer and quick settings, in one program of a few megabytes.
-It asks for no account, sends nothing about you, and does next to nothing while you do nothing.
+It asks for no account and has no tracking. Only what you switch on goes online: weather, calendars, public contributions from GitHub.
 
 ![Start, in black](docs/images/start.png)
 
@@ -63,4 +63,6 @@ GPL-3.0, see [LICENSE](LICENSE). Nova Desktop is a changed version of [Smooth De
 - Smooth Desktop is a changed version of [Smooth](https://github.com/fursonek/smooth) (GPL-3.0).
 - The file explorer, what it is built on and `crates/shell/src/start.rs` come from [WinRust](https://github.com/HuhDept/WinRust), (c) 2026 Lemxy, MIT or Apache-2.0 ([licenses/winrust](licenses/winrust)), and are changed as well.
 - `motion`, `shapes` and `compose` are under MIT or Apache-2.0, as in Smooth Desktop.
+- The corners of all apps are the work of [dwm-radius](https://github.com/nohuto/dwm-radius) by nohuto, which is fetched when you ask for it.
+- All libraries with their licences: [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt).
 - Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Windows and its logo are trademarks of Microsoft.
