@@ -739,7 +739,10 @@ impl Overlay {
                     }
                     if !s.page.out.thumbs.is_empty() {
                         // In their full size, like what is on the glass; the point is where they leave to.
-                        opened = Some(Coming { wait: Duration::ZERO, time, zoom: Some((from, 1.0, time)), ..Default::default() });
+                        // The glass is still growing and does not clip them: on a wide panel they would stick out at first.
+                        let grows = !self.style.limited_host && !(p.what == What::Switcher && views::switcher::cards(st));
+                        let wait = if grows { time / 2 } else { Duration::ZERO };
+                        opened = Some(Coming { wait, time, zoom: Some((from, 1.0, time)), ..Default::default() });
                     }
                     *slot = Some(s);
                 }

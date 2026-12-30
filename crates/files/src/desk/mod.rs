@@ -252,7 +252,18 @@ impl Grid {
 /// Target cells of a drop, in selection order. The group keeps its arrangement if it fits at most 3 cells away from
 /// where it was dropped; otherwise each icon takes the free cell nearest to it.
 fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    let want: Vec<(i32, i32)> = cells.iter().map(|&(x, y)| grid.nearest((x + dx, y + dy))).collect();
+    let mut want: Vec<(i32, i32)> = cells.iter().map(|&(x, y)| grid.nearest((x + dx, y + dy))).collect();
+    // off the grid nearest() counts in the primary monitor's cells: count from an icon that is on a real cell instead
+    let real: Vec<bool> = want.iter().zip(cells).map(|(&c, &(x, y))| {
+        let (a, b) = grid.at(c);
+        grid.cells.contains(&c) && (a - x - dx).abs() <= grid.cx / 2 && (b - y - dy).abs() <= grid.cy / 2
+    }).collect();
+    if let Some(k) = real.iter().position(|&r| r) {
+        let ((x0, y0), (c0, r0)) = (cells[k], want[k]);
+        for (i, &(x, y)) in cells.iter().enumerate().filter(|&(i, _)| !real[i]) {
+            want[i] = (c0 + (x - x0 + grid.cx / 2).div_euclid(grid.cx), r0 + (y - y0 + grid.cy / 2).div_euclid(grid.cy));
+        }
+    }
     if let Some(&(c0, r0)) = want.first().filter(|_| want.iter().collect::<HashSet<_>>().len() == want.len()) {
         let shift = grid.cells.iter().map(|&(c, r)| (c - c0, r - r0)).filter(|&(c, r)| c * c + r * r <= 9)
             .filter(|&(dc, dr)| want.iter().all(|&(c, r)| { let t = (c + dc, r + dr); !taken.contains(&t) && grid.cells.contains(&t) }))
@@ -391,6 +402,9 @@ mod tests {
         // only single cells are free: no room for the pair, each takes the nearest one
         let mut taken: HashSet<_> = g.cells.iter().copied().filter(|c| ![(1, 1), (3, 2)].contains(c)).collect();
         assert_eq!(super::placed_targets(&g, &pair, -300, 300, &mut taken), [(1, 1), (3, 2)]);
+        // half over the bottom edge of a second monitor whose columns are not in line with the first one's
+        let g = Grid::new(100, 90, &[(0, 0, 1920, 1080), (1920, 0, 3840, 1080)]);
+        assert_eq!(super::placed_targets(&g, &[(0, 0), (0, 90)], 2020, 990, &mut HashSet::new()), [(21, 10), (21, 11)]);
     }
 
     #[test]

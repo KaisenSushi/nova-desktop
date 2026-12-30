@@ -347,7 +347,7 @@ fn rows(l: &mut List, p: Page) {
             let tones: &[(&str, &str)] = if dark {
                 &[("", "Black"), ("#141416", "Graphite"), ("#101820", "Slate"), ("#0a1228", "Navy"), ("#0a1a12", "Forest"), ("#1c0a12", "Wine"), ("#28111c", "Sakura"), ("#160c22", "Plum"), ("#071c22", "Ocean"), ("#1e1410", "Mocha")]
             } else {
-                &[("", "White"), ("#f7f4ec", "Paper"), ("#eaf0f7", "Mist"), ("#e8f5ee", "Mint"), ("#fbecef", "Rose"), ("#fde3ec", "Sakura"), ("#f1ecfa", "Lilac"), ("#e2f2f5", "Ocean"), ("#f1e8da", "Sand")]
+                &[("", "White"), ("#f7f4ec", "Paper"), ("#eaf0f7", "Mist"), ("#e8f5ee", "Mint"), ("#fbecef", "Rose"), ("#fde3ec", "Sakura"), ("#f1ecfa", "Lilac"), ("#e2f2f5", "Ocean"), ("#f1e8da", "Sand"), ("#fbeadd", "Sunset")]
             };
             let glass = if dark { &cfg.look.black.glass } else { &cfg.look.white.glass };
             let tones = tones.iter().map(|&(hex, name)| Dot { value: hex, name: tr(name), letter: "", colour: smooth_core::color::Color::parse(hex).unwrap_or(smooth_core::color::Main::new(dark).glass) }).collect::<Vec<_>>();
@@ -627,7 +627,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Privacy"));
             l.button(tr("Your data"), tr("Notes, clipboard and screen time stay in one folder on this PC"), tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
-            l.note(tr("There is no account and no tracking. Only what you switch on goes online: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Nova Desktop looks for a new version only when you press the button above."));
+            l.note(tr("There is no account and no tracking. Which apps are open, and where their windows are, is remembered on this PC only, unless Apps from last time is set to Never. Only what you switch on goes online: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Nova Desktop looks for a new version only when you press the button above."));
             l.section(tr("Credits"));
             l.note(tr("Based on Smooth Desktop and Smooth (GPL 3.0) and WinRust (MIT or Apache 2.0). Free software under the GPL 3.0 licence, without any warranty. An independent project, not connected with Microsoft."));
         }

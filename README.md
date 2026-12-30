@@ -1,7 +1,7 @@
 # Nova Desktop
 
 A black and white desktop for Windows 11: the taskbar, Start, search, the file explorer and quick settings, in one program of a few megabytes.
-It asks for no account and has no tracking. Only what you switch on goes online: weather, calendars, public contributions from GitHub.
+It asks for no account and has no tracking. Which apps were open, and where, is remembered on your PC only, and Settings, General switches that off. Only what you switch on goes online: weather, calendars, public contributions from GitHub.
 
 ![Start, in black](docs/images/start.png)
 
@@ -33,6 +33,8 @@ Nova can also be the desktop in place of Explorer: see [docs/SETUP.md](docs/SETU
 - **File explorer:** tabs, a Home page, previews, and the layout you know from Windows 11.
 - **Snipping tool:** an area, a window or the screen, with a pen, a marker, arrows, boxes and blur.
 - **Also:** app groups, a gaming mode, window previews, Alt+Tab as a grid or as cards, clipboard history, volume, media, tray icons.
+- **Apps from last time and workspaces:** after signing in Nova offers to open your apps again with their windows in their places; a saved set of
+  apps opens with Win+Alt+1 to 9.
 - **Looks:** black or white, as frosted glass, liquid glass or solid, in any colour. App icons as they are, or as one matching set.
   Animations calm, jumpy or none.
 - **Updates:** only when you press *Check for updates*. The file is checked before it is used, and the old version comes back if the new one does not start.

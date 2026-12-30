@@ -125,7 +125,7 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    if g::WIFI[1..4].contains(&glyph) {
+    if on && g::WIFI[..4].contains(&glyph) {
         ui.p.icon(g::WIFI[4], i, 16.0, c.on_accent.alpha(0.28));
     }
     ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
