@@ -784,3 +784,30 @@ mod tab_overflow_tests {
         reset_tab_scroll();
     }
 }
+
+#[cfg(test)]
+mod highlight_tests {
+    use super::*;
+    /// The list paints one row into a bitmap that begins at that row. The highlight has to be in there, not where the row is
+    /// in the window.
+    #[test]
+    fn a_highlight_is_seen_when_one_row_is_painted_alone() {
+        unsafe {
+            let dc = CreateCompatibleDC(ptr::null_mut());
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: 100, biHeight: -32, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+            let mut bits = ptr::null_mut();
+            let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
+            let old = SelectObject(dc, bmp as _);
+            SetViewportOrgEx(dc, 0, -320, ptr::null_mut()); // the tenth row
+            paint::fill_clear(dc, rc(4, 322, 96, 350), 0x0033_3333, 12);
+            GdiFlush();
+            let px = std::slice::from_raw_parts(bits as *const u32, 100 * 32);
+            let at = |x: usize, y: usize| px[y * 100 + x] & 0x00FF_FFFF;
+            assert_eq!((at(50, 16), at(50, 0), at(4, 2)), (0x0033_3333, 0, 0), "in the middle, not above it, and with round corners");
+            SelectObject(dc, old);
+            DeleteObject(bmp as _);
+            DeleteDC(dc);
+        }
+    }
+}

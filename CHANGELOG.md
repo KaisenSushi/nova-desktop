@@ -47,6 +47,8 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Eight pages of settings instead of ten, in groups, without what was there twice or hardly ever used.
 - Icons as large as those of Windows.
 - App icons as they are, or as one set: the sign of each app on a tile of the same shape, dark, of clear glass, or in the highlight colour.
+- In the file list all of a row lights up under the pointer, is selected by a click and opened by a double click, also right of its name. A drag from
+  there still draws the box.
 - The left pane of the file window has two sections, Quick access and Drives. Network drives, Linux and a phone are listed with the drives.
 - Search in Start keeps the size of Start, and quick search opens once: nothing jumps while typing. Animations are calm, jumpy or none.
 - Maximised windows that did not follow the bar are fitted to it, and the joined bar has no line at its edge.

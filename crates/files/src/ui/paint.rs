@@ -32,7 +32,10 @@ pub(crate) unsafe fn fill_rect_solid(dc: HDC, r: &RECT, c: u32) {
 /// which these are painted with, shine on it.
 pub(crate) unsafe fn fill_clear(dc: HDC, r: RECT, c: u32, rad: i32) {
     let rad = if winrust_common::style::style().square() { 0 } else { rad };
-    let shape = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
+    // A region counts from the corner of the bitmap, and the list paints a single row into one that begins at that row.
+    let mut at = r;
+    LPtoDP(dc, &mut at as *mut RECT as *mut POINT, 2);
+    let shape = CreateRoundRectRgn(at.left, at.top, at.right + 1, at.bottom + 1, rad, rad);
     let kept = SaveDC(dc);
     ExtSelectClipRgn(dc, shape, RGN_AND);
     fill_rect_solid(dc, &r, c);

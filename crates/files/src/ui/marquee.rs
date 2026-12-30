@@ -101,16 +101,62 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
     let card = card_rect(r, fitted::rows_right(h, cr.right));
-    let width = SendMessageW(h, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
-    if pt.x < width && pt.x > card.left + sc(48) {
-        let name = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|row| row.name.clone())));
-        if let Some(name) = name {
-            let text: Vec<u16> = name.encode_utf16().chain([0]).collect();
-            let len = SendMessageW(h, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize) as i32;
-            if len > 0 && pt.x > card.left + sc(48) + len { return false; }
-        }
-    }
     pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+}
+
+/// The row whose empty space is at the client point: in the column of the names, right of its own.
+pub(crate) unsafe fn blank_of_row(h: HWND, pt: POINT) -> Option<usize> {
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr);
+    if !custom_rows(h) || !point_on_row(h, cr, pt) { return None; }
+    let mut ht: LVHITTESTINFO = std::mem::zeroed();
+    ht.pt = pt;
+    let i = usize::try_from(SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize)).ok()?;
+    let name = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).filter(|r| !r.hdr).map(|r| r.name.clone())))?;
+    let text: Vec<u16> = list_draw::row_title(&name, false).encode_utf16().chain([0]).collect();
+    let end = sc(CARD_X) + sc(48) + SendMessageW(h, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize) as i32;
+    let width = SendMessageW(h, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
+    (pt.x > end && pt.x < width).then_some(i)
+}
+
+unsafe fn is_selected(h: HWND, i: usize) -> bool { SendMessageW(h, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0 }
+
+thread_local!(static ON_BLANK: Cell<bool> = const { Cell::new(false) });
+/// The last press was on the empty space of a row: another one there does not ask for a new name.
+pub(crate) fn pressed_blank() -> bool { ON_BLANK.get() }
+
+/// The buttons on the empty space of a row. It belongs to the row like the rest of it, so a click selects it and a double
+/// click opens it. But a drag from there draws the box, and the right button asks for the menu of the folder, unless the row
+/// is selected already. True: nothing is left for the list to do.
+pub(crate) unsafe fn blank_button(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    if m == LVM_EDITLABELW || m == WM_KEYDOWN { ON_BLANK.set(false); }
+    if !matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_RBUTTONUP) || desk() { return false; }
+    let pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+    let row = blank_of_row(h, pt);
+    if m == WM_LBUTTONDOWN { ON_BLANK.set(row.is_some()); }
+    let Some(i) = row.filter(|i| !is_selected(h, *i)) else { return false };
+    match m {
+        WM_LBUTTONDOWN if GetKeyState(VK_SHIFT as i32) >= 0 && !is_touch() => {
+            start_margin_drag(h, pt);
+            let mut it: LVITEMW = std::mem::zeroed();
+            (it.stateMask, it.state) = (LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            SendMessageW(h, LVM_SETITEMSTATE, i, &it as *const _ as isize);
+            SendMessageW(h, LVM_SETSELECTIONMARK, 0, i as isize);
+            MARQUEE.with_borrow_mut(|m| if let Some(a) = m.as_mut().and_then(|m| m.applied.get_mut(i)) { *a = true });
+            ROWHOT.set(i as isize);
+            redraw_row(h, i as isize);
+            true
+        }
+        WM_RBUTTONDOWN => { SetFocus(h); true }
+        WM_RBUTTONUP => {
+            let mut at = pt;
+            MapWindowPoints(h, GetParent(h), &mut at, 1);
+            PostMessageW(GetParent(h), m, wp, ((at.x & 0xFFFF) | (at.y & 0xFFFF) << 16) as isize);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.
@@ -194,6 +240,8 @@ pub unsafe fn start_margin_drag(list: HWND, pt: POINT) {
 /// the old and new box regions.
 pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
     let Some((start, old_cur, base)) = MARQUEE.with_borrow(|m| m.as_ref().filter(|m| m.hwnd == h).map(|m| (m.start, m.cur, m.base.clone()))) else { return };
+    // A click is no drag yet, whatever the hand does.
+    if (old_cur.x, old_cur.y) == (start.x, start.y) && (pt.x - start.x).abs() < GetSystemMetrics(SM_CXDRAG) && (pt.y - start.y).abs() < GetSystemMetrics(SM_CYDRAG) { return; }
     let old_r = norm_rect(start, old_cur);
     let new_r = norm_rect(start, pt);
     let mut cr: RECT = std::mem::zeroed();

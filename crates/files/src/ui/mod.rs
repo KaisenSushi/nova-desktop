@@ -53,6 +53,7 @@ pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_f
 pub(crate) use columns::*;
 pub(crate) use column_drag::*;
 pub use marquee::{forward_margin_press, over_list_area};
+pub(crate) use marquee::pressed_blank;
 pub(crate) use marquee::*;
 pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
 pub(crate) use empty_click::*;
