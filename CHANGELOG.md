@@ -1,11 +1,5 @@
-## 0.1.0
+## 0.2.0
 
-Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e3cefb2), since 30 December 2026.
-
-- A name, settings folder, window names, registry keys and tasks of its own: it can run beside Smooth Desktop.
-- Updates come only from the button *Check for updates*. Nothing is looked for, fetched or put in place by itself.
-- Three blocks: pinned icons on the left, Start and the apps in the middle of the screen, the clock and the status on the right. Anything can be
-  dragged to any block.
 - Gaming mode, on by default: in a full-screen game the bar hides, background checks wait and memory is given back, until the game is over.
 - App groups without a plate: a small row of icons when open, with their names under the pointer. Ungroup is in the right-click menu.
 - Menus grow out of a drop at the pointer, those of the desktop and of files too; those of the bar with a little swing, and back into it.
@@ -14,6 +8,17 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - Alt+Tab as cards, if you like: only the windows, without a panel. The chosen one stands in front, the others darker behind it, and they glide
   along (Settings → General).
 - Far less work at rest: monitors are no longer asked for their brightness every second and a half, and on a desktop computer never. Memory is kept more tightly.
+- Panels no longer show a grey strip for a moment when they grow.
+- A program that runs can be renewed by the setup as often as needed.
+
+## 0.1.0
+
+Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e3cefb2), since 30 December 2026.
+
+- A name, settings folder, window names, registry keys and tasks of its own: it can run beside Smooth Desktop.
+- Updates come only from the button *Check for updates*. Nothing is looked for, fetched or put in place by itself.
+- Three blocks: pinned icons on the left, Start and the apps in the middle of the screen, the clock and the status on the right. Anything can be
+  dragged to any block.
 - With a maximised window the blocks become one bar, solid or of glass.
 - Corners of any size, for the bar and for the panels. On the Start button four squares in the colour of the text, the logo of Nova, or a
   picture of your own. A line under open apps.
