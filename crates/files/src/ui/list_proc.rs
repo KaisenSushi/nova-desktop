@@ -126,7 +126,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return 0;
     }
-    if m == WM_ERASEBKGND && NAV_DRAG.get().is_some() {
+    if m == WM_ERASEBKGND && (NAV_DRAG.get().is_some() || winrust_common::backbuf::veil() > 0) {
         return 1; // LVS_EX_DOUBLEBUFFER paints the full background; skipping erase eliminates resize flicker
     }
     if m == WM_STYLECHANGING && wp == GWL_STYLE as usize && NAV_DRAG.get().is_some() {

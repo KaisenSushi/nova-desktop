@@ -70,7 +70,7 @@ pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
 pub use nav_pins::{nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
-pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_path};
+pub use drives::{command_row, FAVORITES, drive_rows, drive_text, nav_dirty, nav_path};
 pub(crate) use drives::*;
 pub use nav_sections::{nav_init, section_folded, set_section_folded, Section};
 pub(crate) use nav_sections::*;

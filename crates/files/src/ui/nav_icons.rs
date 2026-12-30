@@ -57,7 +57,6 @@ fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
     let text = path.to_string_lossy();
     match &*text {
         RECENT | FAVORITES => Source::Glyph,
-        MAPDRIVE => Source::Shell(NETWORK.into()),
         THIS_PC => Source::Shell(PC.into()),
         t if t == crate::sh::PORTABLE => Source::Glyph,
         t if t.starts_with(r"\\wsl.localhost\") || t.starts_with(r"\\wsl$\") => Source::Shell(LINUX.into()),
@@ -143,7 +142,6 @@ mod tests {
         let of = |p: &str| source(Path::new(p), home, Some(Path::new(r"D:\OneDrive")));
         assert_eq!(of(r"\\nas\media"), Source::Stock(SIID_SERVERSHARE));
         assert_eq!(of(r"\\wsl.localhost\Ubuntu\"), Source::Shell(LINUX.into()));
-        assert_eq!(of(MAPDRIVE), Source::Shell(NETWORK.into()));
         assert_eq!(of(r"C:\Users\me"), Source::Shell(HOME.into()));
         assert_eq!(of(r"D:\OneDrive"), Source::Shell(ONEDRIVE.into()));
         assert_eq!(of(r"C:\Users\me\Pictures"), Source::Shell(r"C:\Users\me\Pictures".into()));

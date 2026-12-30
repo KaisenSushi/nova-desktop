@@ -229,6 +229,9 @@ pub(crate) unsafe fn row_tick(list: HWND) {
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let cd = &*(lp as *const NMLVCUSTOMDRAW);
     let list = cd.nmcd.hdr.hwndFrom;
+    // Asked which row is under the pointer, the list runs through its rows as if it painted them, on the window itself. On
+    // glass that would leave clear strips: there all that is meant to be seen is painted elsewhere first.
+    if cd.nmcd.dwDrawStage == CDDS_PREPAINT && winrust_common::backbuf::veil() > 0 && WindowFromDC(cd.nmcd.hdc) == list { return CDRF_DODEFAULT as isize; }
     let (drives, thumbs, grouped_icons) = ST.with(|c| c.try_borrow().map_or((false, true, false), |s| (this_pc(&s.dir) && !searching(), s.thumbs, s.grouped_icons && s.glist == list)));
     if grouped_icons { return grouped_icons_draw(lp); } // the system list's date headings, repainted like the details ones
     if thumbs && drives { return drive_tiles::draw(cd); }

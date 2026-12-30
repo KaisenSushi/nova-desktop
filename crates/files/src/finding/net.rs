@@ -126,16 +126,3 @@ pub(super) fn connected_folder(path: &Path, rc: u32) -> std::io::Result<()> {
         Err(e) => Err(e),
     }
 }
-
-/// The system "Map network drive" dialog, owned by `h`. Blocks until it is closed: call it on a thread of its own.
-/// The dialog is the shell's wizard, so this thread needs COM; true when a drive was connected.
-pub(crate) fn map_drive_dialog(h: HWND) -> bool {
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows_sys::Win32::NetworkManagement::WNet::{RESOURCETYPE_DISK, WNetConnectionDialog};
-    unsafe {
-        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let ok = WNetConnectionDialog(h as _, RESOURCETYPE_DISK) == 0;
-        if com { CoUninitialize(); }
-        ok
-    }
-}

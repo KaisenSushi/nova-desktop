@@ -180,14 +180,6 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let dir = cur_dir();
                 if console_dir(&dir) { if wp == 15 { open_ps(h, &dir) } else { open_admin(h, &dir, true) } }
             }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => {
-                // the dialog is the shell's wizard and stays open as long as the user likes: on a worker, then refresh the pane
-                let hw = h as usize; // HWND is not Send
-                std::thread::spawn(move || {
-                    map_drive_dialog(hw as HWND);
-                    unsafe { PostMessageW(hw as HWND, wm::WM_UI, 7, 0) };
-                });
-            }
             20 if ui::nav_path(lp as usize).is_some_and(|p| ui::home::is(&p)) => go(h, ui::RECENT.into()),
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::FAVORITES) => labels::flip_folded(),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane

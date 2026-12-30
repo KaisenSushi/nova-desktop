@@ -46,6 +46,7 @@ Nova Desktop starts here, as a changed version of Smooth Desktop 1.0.5 (commit e
 - A snipping tool: drag an area, click a window, take the screen, or freeze it and draw. Pen, marker, arrow, box and blur, with undo, copy and save.
 - Eight pages of settings instead of ten, in groups, without what was there twice or hardly ever used.
 - Icons as large as those of Windows.
+- The left pane of the file window has two sections, Quick access and Drives. Network drives, Linux and a phone are listed with the drives.
 - Search in Start keeps the size of Start, and quick search opens once: nothing jumps while typing. Animations are calm, jumpy or none.
 - Maximised windows that did not follow the bar are fitted to it, and the joined bar has no line at its edge.
 - English only for now. A language still is one file.

@@ -331,14 +331,12 @@ pub fn drive_text(root: &str, column: i32) -> String {
     }))
 }
 
-/// Not a folder: the left-pane row that opens the "Map network drive" dialog.
-pub const MAPDRIVE: &str = "::mapdrive";
-/// Not a folder either: the row that folds and unfolds the labelled folders below it.
+/// Not a folder: the row that folds and unfolds the labelled folders below it.
 pub const FAVORITES: &str = "::favorites";
 /// Rows below "Favorites"; no other row has this glyph.
 pub(crate) const FAVORITE_GLYPH: &str = "\u{E735}";
 /// A row of the pane that is no folder: nothing can be dropped on it and it has no menu.
-pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
+pub fn command_row(p: &Path) -> bool { p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
 
 /// Whether a left-pane row can be opened in a new tab (middle click): section headings, command rows and Recycle Bin cannot.
 pub(crate) fn can_open_nav_in_tab(p: &Path) -> bool {
@@ -400,7 +398,7 @@ mod capacity_tests {
 
 #[cfg(test)]
 mod nav_tab_tests {
-    use super::{FAVORITES, MAPDRIVE, can_open_nav_in_tab};
+    use super::{FAVORITES, can_open_nav_in_tab};
     use std::path::Path;
 
     #[test]
@@ -422,7 +420,7 @@ mod nav_tab_tests {
 
     #[test]
     fn non_tab_sidebar_rows_are_rejected() {
-        for p in ["", MAPDRIVE, FAVORITES, crate::ui::RECENT, crate::BIN] {
+        for p in ["", FAVORITES, crate::ui::RECENT, crate::BIN] {
             assert!(!can_open_nav_in_tab(Path::new(p)), "expected non-tab row: {p}");
         }
         assert!(!can_open_nav_in_tab(&Path::new(r"C:\Users\me\Desktop").join(crate::BIN)));

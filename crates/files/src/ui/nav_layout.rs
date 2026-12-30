@@ -117,7 +117,7 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
 /// below the drives remain reachable. Very short panes scroll as one list.
 pub(crate) fn docked_drives(rows: &[NavItem], height: i32, scroll: i32) -> Option<(usize, i32)> {
     let first = rows.iter().position(|it| this_pc(&it.path))?;
-    let count = rows[first..].iter().position(|it| it.path.as_os_str() == MAPDRIVE)?;
+    let count = rows.len() - first;
     if count <= 1 { return None; }
     let top = height - sc(8) - rows[first..first + count].iter().map(nav_h).sum::<i32>();
     if top < sc(8 + compact::cur().nav_row * 2) { return None; }
@@ -174,7 +174,7 @@ mod tests {
         let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None };
         let mut rows: Vec<_> = (0..13).map(|_| row("pin", None)).collect();
         rows.extend([row(THIS_PC, None), row("C:", Some((12, 100))), row("D:", Some((20, 200))),
-            row("E:", Some((10, 10))), row(MAPDRIVE, None)]);
+            row("E:", Some((10, 10)))]);
         for dpi in [96, 144, 168, 192] {
             set_dpi(dpi);
             for dir in [THIS_PC, r"C:\", r"C:\Users", r"D:\Pictures"] {
@@ -193,7 +193,7 @@ mod tests {
                     }
                 }
                 let scroll = rows.iter().map(nav_h).sum::<i32>() + sc(16) - view;
-                assert_eq!(hit_row(&rows, view - sc(9), view, scroll), Some(17));
+                assert_eq!(hit_row(&rows, view - sc(9), view, scroll), Some(16));
                 assert_eq!(docked_drives(&rows, sc(140), 0), None);
                 assert_eq!(docked_drives(&rows, sc(900), 0), None);
             }

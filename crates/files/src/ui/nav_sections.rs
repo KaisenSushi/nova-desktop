@@ -1,5 +1,5 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-//! The three sections of the left pane — Quick access, Drives and Network: each heading folds its rows on a click.
+//! The two sections of the left pane, Quick access and Drives: each heading folds its rows on a click.
 //! The folded state lasts while the window is open (no file is written).
 use super::*;
 use super::nav_pins::NAV;
@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Section { Quick, Drives, Network }
+pub enum Section { Quick, Drives }
 
 thread_local! { static FOLDED: Cell<u8> = const { Cell::new(0) }; }
 
@@ -104,19 +104,13 @@ fn nav_fill(h: HWND) {
     let drives = DRIVES.with_borrow(Vec::clone);
     v.push(head(Section::Drives, drives_label()));
     if !section_folded(Section::Drives) {
-        v.extend(drives.iter().filter(|d| d.icon != SIID_DRIVENET).map(drive_item));
-    }
-    v.push(head(Section::Network, network_label()));
-    if !section_folded(Section::Network) {
-        v.push(NavItem { title: t!("Компьютеры в сети", "Network computers", ar: "أجهزة الشبكة", ja: "ネットワークのコンピューター", pt: "Computadores da rede", zh: "网络计算机", cs: "Počítače v síti", es: "Equipos de la red", de: "Netzwerkcomputer", fr: "Ordinateurs du réseau", tr: "Ağdaki bilgisayarlar", tw: "網路電腦", ko: "네트워크 컴퓨터", uk: "Комп'ютери в мережі", pl: "Komputery w sieci").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None });
-        v.extend(drives.iter().filter(|d| d.icon == SIID_DRIVENET).map(drive_item));
+        v.extend(drives.iter().map(drive_item));
         for d in wsl_distros() {
             v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None, sec: None });
         }
         if phone_there(h) {
             v.push(NavItem { title: crate::sh::PORTABLE.into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None, sec: None }); // cell phone glyph
         }
-        v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None });
     }
     nav_icons::ask_again();
     super::home::refresh();
@@ -137,15 +131,11 @@ mod tests {
     #[test]
     fn sections_fold_independently() {
         set_section_folded(Section::Drives, true);
-        assert!(section_folded(Section::Drives));
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Network));
+        assert!(section_folded(Section::Drives) && !section_folded(Section::Quick));
         set_section_folded(Section::Quick, true);
         set_section_folded(Section::Drives, false);
-        assert!(section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Network));
-        set_section_folded(Section::Network, true);
-        assert!(section_folded(Section::Quick) && section_folded(Section::Network));
+        assert!(section_folded(Section::Quick) && !section_folded(Section::Drives));
         set_section_folded(Section::Quick, false);
-        set_section_folded(Section::Network, false);
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Network));
+        assert!(!section_folded(Section::Quick) && !section_folded(Section::Drives));
     }
 }
