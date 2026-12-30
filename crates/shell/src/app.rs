@@ -1581,10 +1581,10 @@ impl App {
         // Switched off altogether, the keys belong to any other tool. Where Explorer runs it would open that of Windows, so we keep them from it.
         let none = !g.smooth_snip && !g.windows_snip;
         shell::free_snip(none);
-        let hold = on && none && !self.st.permanent.active;
+        let hold = !self.run.trial && none && !self.st.permanent.active;
         keys::SMOOTH_SNIP.store(snip || hold, Relaxed);
         let print = util::reg_u32(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"Control Panel\Keyboard", "PrintScreenKeyForSnippingEnabled") != Some(0);
-        keys::PRINT.store(snip && print, Relaxed);
+        keys::PRINT.store((snip || hold) && print, Relaxed);
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && win, Relaxed);
         keys::WORKSPACES.store(if on && win { self.st.spaces.len() as u32 } else { 0 }, Relaxed);
