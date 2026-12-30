@@ -1321,6 +1321,7 @@ impl App {
             }
             VK_S if shift => {
                 if self.st.general().smooth_snip { return crate::snip::start(self); }
+                if !self.st.general().windows_snip { return; }
                 return util::thread("snip", || { util::run("ms-screenclip:", "", false); });
             }
             VK_G => "ms-gamebar:",

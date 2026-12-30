@@ -175,6 +175,8 @@ pub struct General {
     #[serde(alias = "own_apps")]
     pub own_files: bool,
     pub smooth_snip: bool,
+    /// Without ours: the snipping tool of Windows, or none at all.
+    pub windows_snip: bool,
     /// A right click on the desktop opens the menu in here, and Ctrl+V there copies with us.
     pub own_desktop: bool,
     /// Alt+Space opens the quick search.
@@ -547,6 +549,7 @@ impl Default for General {
             clips_key: true,
             own_files: true,
             smooth_snip: true,
+            windows_snip: true,
             own_desktop: true,
             find_key: true,
             own_run: true,

@@ -6,6 +6,7 @@
 - Sakura, Ocean, Forest, Sunset and Lavender: a background and highlights that go together at one press, and more backgrounds (Settings,
   Appearance, Colours).
 - A clearer sign for music.
+- The snipping tool can be switched off: Nova's, that of Windows, or none (Settings, General). With none, Win+Shift+S is free for other tools.
 - Text stays sharp while a panel opens.
 - Dragging icons on the desktop shows only the icons, without a white box, and a group keeps its arrangement where it is dropped.
 - The close button of folder windows is red up to the edge.

@@ -299,7 +299,11 @@ fn rows(l: &mut List, p: Page) {
                 |c| c.general.clips_key ^= true,
             );
             l.toggle(tr("Volume pop-up"), "", cfg.general.media_keys, |c| c.general.media_keys ^= true);
-            l.toggle(tr("Snipping tool"), tr("Win+Shift+S or Print Screen: drag an area or click a window, and draw on it"), cfg.general.smooth_snip, |c| c.general.smooth_snip ^= true);
+            l.choose(tr("Snipping tool"), if cfg.general.smooth_snip { tr("Win+Shift+S or Print Screen") } else { tr("Win+Shift+S") }, &[
+                (tr("Nova").into(), cfg.general.smooth_snip, Act::Set(Rc::new(|c| c.general.smooth_snip = true))),
+                (tr("Windows").into(), !cfg.general.smooth_snip && cfg.general.windows_snip, Act::Set(Rc::new(|c| (c.general.smooth_snip, c.general.windows_snip) = (false, true)))),
+                (tr("Off").into(), !cfg.general.smooth_snip && !cfg.general.windows_snip, Act::Set(Rc::new(|c| (c.general.smooth_snip, c.general.windows_snip) = (false, false)))),
+            ]);
             if st.permanent.active {
                 l.toggle(tr("Run window (Win+R)"), "", cfg.general.own_run, |c| c.general.own_run ^= true);
             }

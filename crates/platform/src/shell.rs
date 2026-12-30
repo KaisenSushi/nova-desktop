@@ -3,7 +3,7 @@
 //! everything in this session, and gone the moment that process is, whatever way it ends.
 use crate::keys::Key;
 use crate::Post;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::OnceLock;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -66,6 +66,18 @@ pub fn work_area(r: RECT) {
     let _ = unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut now as *mut _ as _), SPIF_SENDCHANGE) };
 }
 
+/// Win+Shift+S is left to whoever wants it.
+static SNIP_FREE: AtomicBool = AtomicBool::new(false);
+/// The thread of `hotkeys`.
+static HOTKEYS: AtomicU32 = AtomicU32::new(0);
+pub fn free_snip(free: bool) {
+    if SNIP_FREE.swap(free, SeqCst) != free {
+        let t = HOTKEYS.load(SeqCst);
+        if t != 0 {
+            let _ = unsafe { PostThreadMessageW(t, WM_APP, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
 /// The keys with Win that Explorer would answer. Those somebody else has already stay theirs.
 const KEYS: [(VIRTUAL_KEY, bool); 9] =
     [(VK_E, false), (VK_D, false), (VK_M, false), (VK_R, false), (VK_S, true), (VK_LEFT, false), (VK_RIGHT, false), (VK_UP, false), (VK_DOWN, false)];
@@ -75,10 +87,14 @@ pub fn hotkeys(post: Post<Key>) {
         let take = |left: &mut Vec<usize>| {
             left.retain(|&i| {
                 let (key, shift) = KEYS[i];
+                if key == VK_S && SNIP_FREE.load(SeqCst) {
+                    return true;
+                }
                 let with = MOD_WIN | if shift { MOD_SHIFT } else { MOD_NOREPEAT };
                 RegisterHotKey(None, i as i32 + 1, with, key.0 as u32).is_err()
             })
         };
+        HOTKEYS.store(GetCurrentThreadId(), SeqCst);
         take(&mut left);
         // At sign-in whoever had them last may not have let go yet: once more, and that is all.
         let again = if left.is_empty() { 0 } else { SetTimer(None, 0, 10_000, None) };
@@ -92,6 +108,14 @@ pub fn hotkeys(post: Post<Key>) {
                 }
                 WM_TIMER if again != 0 => {
                     let _ = KillTimer(None, again);
+                    take(&mut left);
+                }
+                WM_APP => {
+                    let s = KEYS.iter().position(|k| k.0 == VK_S).unwrap_or_default();
+                    if SNIP_FREE.load(SeqCst) && !left.contains(&s) {
+                        let _ = UnregisterHotKey(None, s as i32 + 1);
+                        left.push(s);
+                    }
                     take(&mut left);
                 }
                 _ => {}
