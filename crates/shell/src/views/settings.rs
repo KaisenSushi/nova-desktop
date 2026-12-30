@@ -296,6 +296,8 @@ fn rows(l: &mut List, p: Page) {
                     l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("How solid the glass is"), Slide::Tint);
                 }
             }
+            l.section(tr("App icons"));
+            l.pick(tr("Style"), "", picks!(cfg.look.icons, look.icons; tr("Original") => Icons::Original, tr("Dark") => Icons::Dark, tr("Clear") => Icons::Clear, tr("Tinted") => Icons::Tinted));
             l.section(tr("Colours"));
             let tones: &[(&str, &str)] = if dark {
                 &[("", "Black"), ("#141416", "Graphite"), ("#101820", "Slate"), ("#0a1228", "Navy"), ("#0a1a12", "Forest"), ("#1c0a12", "Wine"), ("#160c22", "Plum")]

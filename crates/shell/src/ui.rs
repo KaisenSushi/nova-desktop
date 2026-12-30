@@ -387,7 +387,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
-            IconRef::App(k) if self.st.sign(k).is_some() => self.p.icon(self.st.sign(k).unwrap_or(g::APPS), r, r.h, self.c.text),
+            IconRef::App(k) if self.st.sign(k).is_some() => app_sign(self.p, &self.c, self.st.sign(k).unwrap_or(g::APPS), r),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
@@ -422,14 +422,24 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+/// Nova's own icon for a part of Windows, on a tile like those of the apps if they have one.
+fn app_sign(p: &Painter, c: &Palette, sign: char, r: Rect) {
+    use smooth_core::tile::{MARGIN, ROUND, SIGN};
+    p.highlight(c.text, c.accent);
+    let Some(t) = c.plate else { return p.icon(sign, r, r.h, c.text) };
+    let a = r.inset(r.w * MARGIN, r.h * MARGIN);
+    p.fill_gradient(a, r.h * ROUND, &[(0.0, t.fill.0), (1.0, t.fill.1)], false);
+    p.stroke(a, r.h * ROUND, 1.0, t.edge.alpha(t.edge.a * 0.6));
+    p.icon(sign, r.center(r.w * SIGN, r.h * SIGN), r.h * SIGN, t.ink);
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Sign(g) => {
-            p.highlight(c.text, c.accent);
-            p.icon(*g, r, r.h, c.text);
+            app_sign(p, c, *g, r);
         }
         Drawn::Mark(smooth_core::config::Mark::Nova) => logo(p, r, c.text),
         Drawn::Mark(smooth_core::config::Mark::Windows) => {

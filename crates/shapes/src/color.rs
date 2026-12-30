@@ -118,6 +118,15 @@ pub fn readable(mut out: Color) -> Color {
     out
 }
 
+/// What the icons of apps lie on, if they do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plate {
+    /// Top and bottom.
+    pub fill: (Color, Color),
+    pub ink: Color,
+    pub edge: Color,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -142,6 +151,7 @@ pub struct Palette {
     pub rim: Color,
     /// The light on the edge of liquid glass, where it falls on it. The rim is the other side.
     pub shine: Option<Color>,
+    pub plate: Option<Plate>,
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
@@ -184,9 +194,9 @@ const NEAR_WHITE: Color = Color { r: 0.999, g: 0.999, b: 0.999, a: 1.0 };
 impl Palette {
     /// Liquid glass: clearer, a little lit from above, and with light on its edge instead of a line around it.
     pub fn liquid(accent: Color, strength: f32, main: &Main) -> Self {
-        let p = Self::new(accent, 0.3 + (strength.clamp(0.3, 0.95) - 0.3) * 0.65, main);
+        let p = Self::new(accent, 0.3 + (strength.clamp(0.3, 0.95) - 0.3) * 0.4, main);
         let top = p.tint.0;
-        let (shine, rim, lit) = if p.dark { (0.62, Color::WHITE.alpha(0.13), 0.03) } else { (1.0, Color::BLACK.alpha(0.1), 0.5) };
+        let (shine, rim, lit) = if p.dark { (0.85, Color::WHITE.alpha(0.2), 0.03) } else { (1.0, Color::BLACK.alpha(0.1), 0.5) };
         let top = Color { a: top.a, ..top.mix(Color::WHITE, lit) };
         let worst = if p.dark { Color::WHITE } else { Color::BLACK }.mix(top.alpha(1.0), top.a);
         Self { tint: (top, p.tint.1), dim: legible(p.dim, p.text, worst, 4.5), rim, shine: Some(Color::WHITE.alpha(shine)), ..p }
@@ -221,6 +231,7 @@ impl Palette {
             solid: glass,
             rim: border,
             shine: None,
+            plate: None,
             good: sign(if white { 0x16a34a } else { 0x4ade80 }),
             warn: sign(if white { 0xb45309 } else { 0xfbbf24 }),
             bad: sign(if white { 0xdc2626 } else { 0xf87171 }),

@@ -1,9 +1,11 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
+use smooth_core::tile::Tile;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::data_dir;
 use smooth_platform::{apps, image, wins};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::RwLock;
 
 /// Pixels of an app icon; depends on how fine the screens are.
 pub static SIZE: AtomicI32 = AtomicI32::new(64);
@@ -14,8 +16,28 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
-/// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
+/// What the icons of apps are put on.
+static TILE: RwLock<Option<Tile>> = RwLock::new(None);
+/// Returns whether that is another one than before: then all of them have to be loaded again.
+pub fn set_tile(t: Option<Tile>) -> bool {
+    std::mem::replace(&mut *TILE.write().unwrap(), t) != t
+}
+/// Is this key an app, and not a file or a picture?
+pub fn is_app(key: &str) -> bool {
+    let (dir, ext) = (key.contains(":\\"), Path::new(key).extension().map(|e| e.to_string_lossy().to_lowercase()));
+    let other = ["preview:", BIG, "wall:", FACE, "tray:"].iter().any(|p| key.starts_with(p));
+    !key.is_empty() && !other && (!dir || ext.is_some_and(|e| ["exe", "lnk", "msc", "url", "appref-ms"].contains(&e.as_str())))
+}
+
+/// Slow; runs on a worker thread. The icon of an app comes on its tile. `window`: see `plain`.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    let p = plain(key, window)?;
+    let tile = *TILE.read().unwrap();
+    let dressed = tile.filter(|_| is_app(key)).and_then(|t| t.dress(p.w as usize, p.h as usize, &p.bgra));
+    Some(dressed.map_or(p, |(n, bgra)| Pixels { w: n as u32, h: n as u32, bgra }))
+}
+/// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
+fn plain(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }
@@ -101,6 +123,15 @@ pub fn sweep() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_apps_get_a_tile() {
+        for a in ["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", r"C:\Program Files\Some\app.exe", "Chrome", r"C:\Users\me\Game.url"] {
+            assert!(is_app(a), "{a}");
+        }
+        for f in ["", r"C:\Windows\win.ini", r"C:\me\own.png", "tray:3", r"preview:C:\a.exe", "face:x", r"big:C:\a.exe"] {
+            assert!(!is_app(f), "{f}");
+        }
+    }
     #[test]
     fn a_kept_icon_is_the_same() {
         let p = Pixels { w: 2, h: 1, bgra: vec![1, 2, 3, 4, 5, 6, 7, 8] };

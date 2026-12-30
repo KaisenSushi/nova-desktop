@@ -43,6 +43,28 @@ pub fn run(args: &[String]) -> Result<()> {
             let bgra=gfx.offscreen(w,h,scale,|p|crate::snip::draw(p,&st.pal,None,0.,if has("hover") { 1 } else { 0 }))?;
             return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png",String::as_str)),&Pixels{w,h,bgra});
         }
+        if name == "app-icons" {
+            // The apps of this computer in every style.
+            use smooth_core::{config::Icons, tile::Tile};
+            let apps: Vec<String> = os::apps::installed().into_iter().map(|a| a.id).filter(|id| crate::tools::sign(id).is_none()).take(64).collect();
+            let (w, h) = ((16.0 * 62.0 * scale) as u32, (apps.len().div_ceil(16) as f32 * 4.0 * 62.0 * scale) as u32);
+            let rows: Vec<Vec<_>> = Icons::ALL.iter().map(|i| {
+                crate::icons::set_tile(Tile::new(*i, &st.pal));
+                apps.iter().map(|id| crate::icons::load(id, None).map(|p| Bitmap::new(p.w, p.h, p.bgra))).collect()
+            }).collect();
+            let bgra = gfx.offscreen(w, h, scale, |p| {
+                p.fill_gradient(p.area(), 0.0, &[(0.0, if st.pal.dark { rgb(0x18324a) } else { rgb(0xbfd4e6) }), (1.0, if st.pal.dark { rgb(0x050608) } else { rgb(0xf4e6da) })], true);
+                for (style, row) in rows.iter().enumerate() {
+                    for (n, b) in row.iter().enumerate() {
+                        let r = rect((n % 16) as f32 * 62.0 + 11.0, ((n / 16 * 4 + style) as f32) * 62.0 + 11.0, 40.0, 40.0);
+                        if let Some(b) = b {
+                            p.image_fit(b, r, 1.0);
+                        }
+                    }
+                }
+            })?;
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", String::as_str)), &Pixels { w, h, bgra });
+        }
         if name == "draw-live" {
             // The window itself, for tests on a desktop of its own.
             let (Some(p), Some(m)) = (val("picture").and_then(|p| os::image::load(p, 0).ok()), os::util::monitors().into_iter().next()) else { return Ok(()) };

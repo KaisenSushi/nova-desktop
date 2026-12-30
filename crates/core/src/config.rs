@@ -43,6 +43,10 @@ choice!(
     Shows { Greeting, Text, Everything, Music, Timer, Event }
 );
 choice!(Glass { Live, Liquid, Solid });
+choice!(
+    /// How the icons of apps look. All but `Original` put the sign of each on a tile of the same shape.
+    Icons { Original, Dark, Clear, Tinted }
+);
 choice!(Theme { Dark, Light, Auto });
 choice!(
     /// `None`: everything is simply there.
@@ -183,6 +187,7 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub icons: Icons,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`, `wallpaper` or `windows`; empty is the colour of the text.
@@ -243,7 +248,9 @@ impl Look {
     }
     pub fn palette(&self, windows: (bool, Option<u32>), wall: Color) -> Palette {
         let (main, accent) = self.main(windows, wall);
-        if self.glass == Glass::Liquid { Palette::liquid(accent, self.tint, &main) } else { Palette::new(accent, self.tint, &main) }
+        let mut p = if self.glass == Glass::Liquid { Palette::liquid(accent, self.tint, &main) } else { Palette::new(accent, self.tint, &main) };
+        p.plate = crate::tile::Tile::new(self.icons, &p).map(|t| t.plate);
+        p
     }
     pub fn paint(&self, p: Paint, windows: (bool, Option<u32>), wall: Color) -> Color {
         let (m, accent) = self.main(windows, wall);
@@ -489,6 +496,7 @@ impl Default for Look {
         Self {
             theme: Theme::Dark,
             glass: Glass::Live,
+            icons: Icons::Original,
             tint: Look::TINT,
             accent: String::new(),
             font: String::new(),

@@ -1403,6 +1403,11 @@ impl App {
             },
             reduced: !sys.animations || cfg.look.style == MotionStyle::None,
         };
+        if crate::icons::set_tile(smooth_core::tile::Tile::new(cfg.look.icons, &pal)) {
+            // They are asked for again as they are drawn.
+            self.st.icons.borrow_mut().retain(|k, _| !crate::icons::is_app(k));
+            self.dirty |= topic::ICONS | topic::APPS;
+        }
         self.st.pal = pal;
         if !matches!(self.st.field, Some(Field::Colour(_))) {
             self.colour_drafts();
@@ -1432,7 +1437,7 @@ impl App {
         // Live glass needs it too, for the bar.
         let v = if self.st.cfg.look.glass != Glass::Solid { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.glass == Glass::Liquid);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {

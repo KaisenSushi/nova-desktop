@@ -33,7 +33,8 @@ Nova can also be the desktop in place of Explorer: see [docs/SETUP.md](docs/SETU
 - **File explorer:** tabs, a Home page, previews, and the layout you know from Windows 11.
 - **Snipping tool:** an area, a window or the screen, with a pen, a marker, arrows, boxes and blur.
 - **Also:** window previews, Alt+Tab, clipboard history, volume, media, tray icons.
-- **Looks:** black or white, as frosted glass, liquid glass or solid, in any colour. Animations calm, jumpy or none.
+- **Looks:** black or white, as frosted glass, liquid glass or solid, in any colour. App icons as they are, or as one matching set.
+  Animations calm, jumpy or none.
 - **Updates:** only when you press *Check for updates*. The file is checked before it is used, and the old version comes back if the new one does not start.
 
 It changes nothing inside other programs, installs no driver, and hides while a game is in full screen.

@@ -201,7 +201,7 @@ fn gloss_pixels(n: u32, reach: f32, corner: f32) -> Vec<u8> {
             // Which way the nearest edge looks.
             let (ex, ey) = if qx > 0.0 && qy > 0.0 { (qx / qx.hypot(qy), qy / qx.hypot(qy)) } else if qx > qy { (1.0, 0.0) } else { (0.0, 1.0) };
             let to_light = -(ex * px.signum() * 0.45 + ey * py.signum() * 0.89);
-            let lit = 0.10 + 0.34 * to_light.max(0.0) + 0.20 * (-to_light).max(0.0);
+            let lit = 0.12 + 0.42 * to_light.max(0.0) + 0.26 * (-to_light).max(0.0);
             let deep = 1.0 - (d / reach).clamp(0.0, 1.0);
             out.extend_from_slice(&[(lit * deep.powi(3) * 255.0).round() as u8; 4]);
         }

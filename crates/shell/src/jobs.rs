@@ -443,7 +443,7 @@ pub fn agents(link: &Link) {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, clear: bool) {
     // A big picture takes longer than a small one. Only the last one asked for counts.
     static LAST: AtomicU32 = AtomicU32::new(0);
     let mine = LAST.fetch_add(1, SeqCst) + 1;
@@ -454,8 +454,10 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
-                p.blur(9);
+                // Liquid glass lets the picture be made out, frosted glass only its colours.
+                let (part, blur) = if clear { (3, 2) } else { (8, 9) };
+                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / part).max(1) as u32, (h / part).max(1) as u32);
+                p.blur(blur);
                 (id, p)
             })
             .collect();
