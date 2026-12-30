@@ -165,6 +165,8 @@ pub struct Overlay {
     thumbs: Thumbs,
     /// When to ask again for the pictures that were missing, and how often still.
     again: Option<(Instant, u8)>,
+    /// How long pictures take from one place to the next; see `Coming`.
+    glide: Duration,
     /// The window that is looked at in its full size, on a window of ours below this one.
     peek: Option<(isize, Thumbs)>,
     strip: Option<Strip>,
@@ -255,6 +257,7 @@ impl Overlay {
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             again: None,
+            glide: Duration::ZERO,
             peek: None,
             strip: None,
             strip_at: None,
@@ -684,6 +687,10 @@ impl Overlay {
                         motion.follow().filter(|_| quick).or(motion.panel())
                     };
                     s.update(&cx, &p.what, r, dirty, spring)?;
+                    // One of them may take the place of another: settings, search, Alt+Tab.
+                    let floats = p.what == What::Switcher && views::switcher::cards(st);
+                    s.glass.flat(floats)?;
+                    s.glass.bare(floats, Duration::ZERO)?;
                 }
                 (None, Some(p)) => {
                     // A menu blurs what is under it, and that must not be the menu before it.
@@ -741,8 +748,9 @@ impl Overlay {
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
             // The cards of Alt+Tab glide and grow; anything else is there at once.
-            let glide = if views::switcher::cards(st) && panel.as_ref().is_some_and(|p| p.what == What::Switcher) { motion.popover().mul_f32(1.7) } else { Duration::ZERO };
-            self.pictures(motion, opened, glide);
+            let glide = if views::switcher::cards(st) && panel.as_ref().is_some_and(|p| p.what == What::Switcher) { motion.popover().mul_f32(1.7).max(Duration::from_millis(1)) } else { Duration::ZERO };
+            self.glide = glide;
+            self.pictures(motion, opened);
         }
         self.mask(st);
         Ok(())
@@ -829,7 +837,7 @@ impl Overlay {
         self.thumbs.recover();
         let list = self.wanted_pictures();
         if !list.is_empty() {
-            self.thumbs.show(&list, 9.0 * self.scale, Coming::default(), &Path::default());
+            self.thumbs.show(&list, 9.0 * self.scale, Coming { glide: self.glide, ..Default::default() }, &Path::default());
         }
     }
     pub fn check_thumbs(&mut self) {
@@ -839,7 +847,7 @@ impl Overlay {
     }
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand.
     /// They come with the glass that `opened`, or with the new page of one that was there.
-    fn pictures(&mut self, motion: Motion, opened: Option<Coming>, glide: Duration) {
+    fn pictures(&mut self, motion: Motion, opened: Option<Coming>) {
         let list = self.wanted_pictures();
         if list.is_empty() {
             // With the glass, or with the page that was on it.
@@ -853,8 +861,8 @@ impl Overlay {
             let (out, into) = (motion.content_out(), motion.content_in());
             // From one app to the next the new ones are there at once, over those on their way out.
             let (wait, time) = if on.is_some_and(|s| matches!(s.what, What::Windows(_))) { (Duration::ZERO, into / 2) } else { (out / 2, into) };
-            let page = Coming { wait, time, zoom: Some((path.to, 0.95, into * 3)), out, glide };
-            self.thumbs.show(&list, 9.0 * self.scale, Coming { glide, ..opened.unwrap_or(page) }, &path);
+            let page = Coming { wait, time, zoom: Some((path.to, 0.95, into * 3)), out, glide: self.glide };
+            self.thumbs.show(&list, 9.0 * self.scale, Coming { glide: self.glide, ..opened.unwrap_or(page) }, &path);
         }
         // A window that has just come up, or is busy, may have its picture a moment later.
         self.again = (!self.thumbs.missing().is_empty()).then(|| (Instant::now() + AGAIN, 10));
@@ -1311,7 +1319,7 @@ impl Overlay {
         if let Some((_, left)) = self.again.filter(|a| now >= a.0) {
             let list = self.wanted_pictures();
             let path = self.their_way();
-            self.thumbs.show(&list, 9.0 * self.scale, Coming { time: Duration::from_millis(120), ..Default::default() }, &path);
+            self.thumbs.show(&list, 9.0 * self.scale, Coming { time: Duration::from_millis(120), glide: self.glide, ..Default::default() }, &path);
             self.again = (left > 0 && !self.thumbs.missing().is_empty()).then(|| (now + AGAIN, left - 1));
         }
         soon(self.again.map(|a| a.0));

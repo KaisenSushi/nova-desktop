@@ -77,6 +77,9 @@ fn start_is_as_high_as_what_it_shows() {
     st.all_apps = false;
     st.cfg.search.parts = vec![Part::Apps, Part::Recent];
     assert!(parts(&st).eq([Part::Apps, Part::Recent]), "nothing stands before them");
+    let left = apps_alone(&st, room(&st, ctx)).unwrap();
+    assert!((left - 5.4 * TILE).abs() < 1.0, "the files stay in sight: {left}");
+    assert!(apps_alone(&st, room(&st, Ctx { h: 380.0, ..ctx })).is_none(), "a low screen: all of it scrolls");
     st.cfg.search.parts.clear();
     assert!(size(&st, ctx).1 > 0.0);
 }
@@ -94,8 +97,12 @@ fn a_sum_is_shown_large_until_something_else_is_chosen() {
     st.selected = 1;
     assert!(sum(&st).is_none());
     st.selected = 0;
-    ask(&mut st, "249");
-    assert!(sum(&st).is_none());
+    for q in ["249", "249+", "2026-"] {
+        ask(&mut st, q);
+        assert!(sum(&st).is_none(), "{q}");
+    }
+    ask(&mut st, "12*3+");
+    assert_eq!(sum(&st).map(|h| (h.sub.as_str(), h.title.as_str())), Some(("12*3", "36")), "while one types on");
 }
 
 /// The apps listed below the pins.
@@ -156,6 +163,12 @@ fn height(st: &State, p: Part) -> f32 {
         Part::Places => HEAD + TILE,
     }
 }
+/// How high the list of all apps is when it stands among other parts and scrolls by itself, in a room `h` high.
+fn apps_alone(st: &State, h: f32) -> Option<f32> {
+    let others: f32 = parts(st).filter(|p| *p != Part::Apps).map(|p| height(st, p)).sum();
+    let left = h - others - HEAD;
+    (others > 0.0 && parts(st).any(|p| p == Part::Apps) && scrolls(st, h) && left >= 1.4 * TILE).then_some(left)
+}
 /// Whether there is more than fits into a room `h` high.
 fn scrolls(st: &State, h: f32) -> bool {
     parts(st).map(|p| height(st, p)).sum::<f32>() > h + 0.5
@@ -187,7 +200,16 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    if scrolls(st, a.h) {
+    if let Some(left) = apps_alone(st, a.h) {
+        for p in parts(st) {
+            if p == Part::Apps {
+                heading(ui, &mut a, tr("All apps"));
+                ui.out.body = Some((a.cut_top(left), height(st, p) - HEAD));
+            } else {
+                part(ui, &mut a, p);
+            }
+        }
+    } else if scrolls(st, a.h) {
         ui.out.body = Some((a, parts(st).map(|p| height(st, p)).sum()));
     } else {
         for p in parts(st) {
@@ -232,15 +254,17 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
 
-/// All of it, when it scrolls.
+/// The part that scrolls: the apps, or all of it.
 pub fn body(ui: &mut Ui) {
     let mut a = ui.p.area();
+    if apps_alone(ui.st, room(ui.st, ui.ctx)).is_some() {
+        return all_apps(ui, &mut a);
+    }
     for p in parts(ui.st) {
         part(ui, &mut a, p);
     }
 }
 /// What `draw` has for the parts, when the panel is as high as it wants to be.
-#[cfg(test)]
 fn room(st: &State, ctx: Ctx) -> f32 {
     crate::layout::popover(st, ctx, Rect::default(), size(st, ctx)).h - (PAD + 48.0 + 12.0 + 10.0 + 40.0 + PAD)
 }

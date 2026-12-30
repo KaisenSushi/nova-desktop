@@ -434,6 +434,10 @@ impl Pic {
         }
     }
     fn moved(mut self, by: (f32, f32)) -> Pic {
+        // It may be on its way there.
+        if by == (0.0, 0.0) {
+            return self;
+        }
         self.fills = self.fills.offset(by.0, by.1);
         self.off = (self.off.0 + by.0, self.off.1 + by.1);
         self.put();

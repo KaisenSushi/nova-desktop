@@ -177,6 +177,7 @@ impl App {
                 if self.panel() != Some(&What::Start) { self.open(What::Start, None, None); }
                 self.st.drafts.remove(&Field::Search);
                 self.st.folder_view = None;
+                self.st.all_apps = false;
                 self.st.folder_edit = None;
                 if let Some(name) = name {
                     self.set(|c| {

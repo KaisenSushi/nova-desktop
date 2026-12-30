@@ -635,8 +635,8 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
-            // All of these wait until the game is over; see `look_around`.
-            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip if self.game => self.put_off.push(t),
+            // All of these wait until the game is over, unless something of ours is open, such as the settings on another screen; see `look_around`.
+            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip if self.game && self.shown.panel.is_none() => self.put_off.push(t),
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -940,11 +940,7 @@ impl App {
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
             }
-            Ev::Power => {
-                if self.power() {
-                    self.refresh_power();
-                }
-            }
+            Ev::Power => self.power(),
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -1116,9 +1112,9 @@ impl App {
                     self.dirty |= topic::NET;
                 }
             }
-            Msg::Screens(v) => {
+            Msg::Screens((changed, v)) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
-                    if let Some(s) = v.iter().find(|s| st.screens.iter().any(|old| old.monitor == s.monitor && (old.level - s.level).abs() >= 0.009)) {
+                    if let Some(s) = v.iter().filter(|_| changed).find(|s| st.screens.iter().any(|old| old.monitor == s.monitor && (old.level - s.level).abs() >= 0.009)) {
                         st.brightness_hint = Some(s.level);
                         st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
                         self.dirty |= topic::PILL;
@@ -1921,14 +1917,16 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
-    fn power(&mut self) -> bool {
+    fn power(&mut self) {
         let before = self.st.battery;
         let b = power::battery();
         if b != before {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
-        power_source_changed(before, b)
+        if power_source_changed(before, b) {
+            self.refresh_power();
+        }
     }
     fn refresh_power(&mut self) {
         let _ = self.to.power.send(power::Pick::Refresh);

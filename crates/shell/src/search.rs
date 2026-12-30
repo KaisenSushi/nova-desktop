@@ -217,7 +217,10 @@ fn every(st: &State, q: &str, only: Only) -> Vec<Hit> {
         let (name, dir) = (at.file_name().unwrap_or(at.as_os_str()).to_string_lossy(), at.parent().map(|d| d.to_string_lossy()).unwrap_or_default());
         return vec![hit(&name, &dir, IconRef::Glyph(g::FILE), tr("File"), Act::Url(p.clone()), 58)];
     }
-    if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()).filter(|_| all) {
+    // `12*3+` is still the sum it was: whoever types on should not see it come and go.
+    let begun = q.trim_end_matches(|c: char| c.is_whitespace() || "+-*/×÷^(".contains(c));
+    let comma = smooth_platform::util::decimal_comma();
+    if let Some((x, q)) = [q, begun].into_iter().find_map(|q| Some((calc::eval(q, comma)?, q))).filter(|_| all) {
         let s = calc::show(x);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
     }

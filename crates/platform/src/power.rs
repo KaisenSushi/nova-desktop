@@ -367,7 +367,8 @@ fn level(m: isize, own: Option<isize>, set: Option<f32>) -> Option<f32> {
     (own == Some(m)).then(|| panel(set)).flatten().or_else(|| hdr(m, set)).or_else(|| external(m, set))
 }
 
-pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
+/// Told with it: whether the panel was found changed, or this only answers `Refresh`.
+pub fn brightness(post: Post<(bool, Vec<Screen>)>) -> Sender<Cmd> {
     let (tx, rx) = channel::<Cmd>();
     crate::util::thread("brightness", move || {
         let mut screens: Vec<Screen> = vec![];
@@ -390,7 +391,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                                 if (v - s.level).abs() >= 0.009 { s.level = v; changed = true; }
                             }
                         }
-                        if changed { post(screens.clone()); }
+                        if changed { post((true, screens.clone())); }
                         continue;
                     }
                 }
@@ -420,7 +421,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                 let mine = own(&all);
                 internal = mine;
                 screens = all.iter().filter_map(|m| level(m.id, mine, None).map(|level| Screen { monitor: m.id, level })).collect();
-                post(screens.clone());
+                post((false, screens.clone()));
             }
         }
     });

@@ -150,8 +150,7 @@ fn draw_cards(ui: &mut Ui, a: Rect) {
         let s = ui.spot(shot, &win.title, 9.0, Act::Window(hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
-        if win.minimized {
-            // One that was never open has no picture.
+        if st.blank.contains(&hwnd) {
             ui.p.fill(shot, 9.0, c.solid);
             ui.picture(&IconRef::App(id.clone()), shot.center(48.0, 48.0));
         }

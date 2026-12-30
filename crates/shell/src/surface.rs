@@ -795,7 +795,7 @@ impl Page {
 pub struct Surface {
     pub what: What,
     key: views::Key,
-    /// The list under the chrome changed since anyone asked: places have new numbers.
+    /// The page, or the list under its chrome, changed since anyone asked: places have new numbers.
     pub swapped: bool,
     /// The numbers it shows, to tell whether there is anything to paint.
     figures: Option<(String, i32)>,
@@ -850,6 +850,7 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, true)?;
         } else if change == views::Change::Page {
             self.key = key;
+            self.swapped = true;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
             // The selection frame crosses over from the old page.
