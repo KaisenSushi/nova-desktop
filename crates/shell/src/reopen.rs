@@ -106,11 +106,13 @@ impl App {
                 self.re.asks = None;
                 self.reopen_settled();
             }
-            Reopen::Ask if !nothing => {
+            // All of it is there already. Nothing is moved without an answer.
+            Reopen::Ask if nothing => self.reopen(false),
+            Reopen::Ask => {
                 self.re.asks = Some(Instant::now() + ASK);
                 self.ask_again();
             }
-            _ => self.reopen(true),
+            Reopen::Always => self.reopen(true),
         }
     }
     /// The question takes the place of a message, and comes back when another one has taken its place.
@@ -129,7 +131,7 @@ impl App {
         let gone = missing(&self.st.last, &open.iter().map(|o| (o.0, o.1.as_str())).collect::<Vec<_>>());
         let gone: Vec<Spot> = self.st.last.iter().filter(|s| gone.contains(&s.app)).cloned().collect();
         if gone.is_empty() {
-            return self.reopen(true);
+            return self.reopen(false);
         }
         let (title, body) = (tr("Open the apps from last time?"), names(&self.st, &gone));
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.clone(), at: util::now(), face: None, link: None };
@@ -140,7 +142,10 @@ impl App {
     /// The answer.
     pub fn reopen(&mut self, yes: bool) {
         self.re.asks = None;
-        self.reopen_settled();
+        // After a yes only once they are all there, see `snapshot`.
+        if !yes {
+            self.reopen_settled();
+        }
         if self.st.toast.as_ref().is_some_and(|t| t.to == To::Reopen) {
             self.st.toast = None;
         }
@@ -164,8 +169,14 @@ impl App {
     fn open_spots(&mut self, spots: &[Spot], signed_in: bool) -> Vec<isize> {
         let mut open = self.open_now();
         open.extend(self.re.seen.iter().filter(|(h, _)| !self.st.owner.contains_key(h) && wins::elsewhere(**h)).map(|(h, s)| (*h, s.app.clone())));
-        self.re.first.clear();
-        self.re.waiting = Some((Opening::new(spots), Instant::now() + PLACES + Duration::from_millis(if signed_in { LATE } else { 0 })));
+        self.re.first.retain(|a, _| !spots.iter().any(|s| s.app == *a));
+        let mut next = Opening::new(spots);
+        let mut until = Instant::now() + PLACES + Duration::from_millis(if signed_in { LATE } else { 0 });
+        if let Some((old, t)) = self.re.waiting.take().filter(|w| w.1 > Instant::now()) {
+            next.keep(old, &open.iter().map(|o| (o.0, o.1.as_str())).collect::<Vec<_>>());
+            until = until.max(t);
+        }
+        self.re.waiting = Some((next, until));
         let up = self.to_their_places();
         let apps: Vec<(&str, &str)> = self.st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let alone: Vec<&str> = self.re.alone.iter().filter_map(|(aumid, exe)| smooth_core::tasks::match_app(aumid, exe, &apps)).map(|i| apps[i].0).collect();
@@ -211,7 +222,7 @@ impl App {
             self.re.started.retain(|s| s.0 != spot.app);
             // A game is never touched, nor what fills the screen on purpose.
             let game = self.st.wins.iter().find(|w| w.hwnd == h).is_some_and(|w| crate::app::known_game(&self.st.cfg, &w.exe.to_lowercase()));
-            if game || wins::fullscreen(h).is_some() {
+            if game || wins::fullscreen(h).is_some() || wins::fullscreen_hidden(h) {
                 continue;
             }
             // An app brings back its other windows at once or not at all. One that comes later was opened by hand.
@@ -273,8 +284,12 @@ impl App {
         if self.run.trial || self.run.hands_off || !settled || self.st.cfg.general.reopen == Reopen::Never || self.st.apps.is_empty() {
             return;
         }
-        if let Some(t) = self.re.opening.filter(|t| *t > Instant::now()) {
-            return self.after(Tick::Snapshot, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 50);
+        if let Some(t) = self.re.opening {
+            if t > Instant::now() {
+                return self.after(Tick::Snapshot, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 50);
+            }
+            self.re.opening = None;
+            self.reopen_settled();
         }
         let now = self.spots_now();
         if self.re.now.as_ref() != Some(&now) {

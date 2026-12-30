@@ -401,6 +401,22 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
         true
     }
 }
+/// Will a minimised window fill its whole screen once it is back?
+pub fn fullscreen_hidden(h: isize) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if !IsIconic(w).as_bool() {
+            return false;
+        }
+        let Some((r, max)) = place(h) else { return false };
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() {
+            return false;
+        }
+        let r = if max { i.rcMonitor } else { RECT { left: r.x as i32, top: r.y as i32, right: r.right() as i32, bottom: r.bottom() as i32 } };
+        is_fullscreen_window(&class(w), WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32), max, r, i.rcMonitor)
+    }
+}
 /// Put window `h` where `seen` of it will be seen, or maximised on the screen that is on. `false` when Windows does not allow it.
 pub fn put(h: isize, seen: Rect, maximized: bool) -> bool {
     unsafe {

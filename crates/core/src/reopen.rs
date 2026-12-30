@@ -52,6 +52,12 @@ impl Opening {
     pub fn new(spots: &[Spot]) -> Opening {
         Opening { places: spots.iter().map(|s| (s.clone(), 0)).collect(), done: vec![] }
     }
+    /// Go on waiting for what `old` waited for, except for the apps that have new places.
+    pub fn keep(&mut self, old: Opening, open: &[(isize, &str)]) {
+        let new: Vec<String> = self.places.iter().map(|p| p.0.app.clone()).collect();
+        self.done.extend(old.done.into_iter().filter(|h| !open.iter().any(|o| o.0 == *h && new.iter().any(|a| a == o.1))));
+        self.places.extend(old.places.into_iter().filter(|p| !new.contains(&p.0.app)));
+    }
     /// Give the windows that are `open`, with their apps, the free places of their apps, each place once.
     pub fn take(&mut self, open: &[(isize, &str)]) -> Vec<(isize, Spot)> {
         // A splash screen gives its place back when it goes.
@@ -137,6 +143,20 @@ mod tests {
         let mut o = Opening::new(&[spot("web")]);
         assert_eq!(o.take(&[(1, "web")]).len(), 1);
         assert!(o.take(&[]).is_empty() && o.take(&[(1, "web")]).is_empty());
+    }
+
+    #[test]
+    fn a_workspace_in_between_keeps_what_is_still_to_come() {
+        let mut o = Opening::new(&[spot("web"), spot("web"), spot("notes")]);
+        o.take(&[(1, "web")]);
+        let mut next = Opening::new(&[spot("paint")]);
+        next.keep(o, &[(1, "web")]);
+        let open = [(1, "web"), (2, "paint"), (3, "notes")];
+        assert_eq!(next.take(&open).iter().map(|x| x.0).collect::<Vec<_>>(), [2, 3], "the first has its place already");
+        // An app in both goes to where the workspace wants it.
+        let mut again = Opening::new(&[spot("notes")]);
+        again.keep(next, &open);
+        assert_eq!(again.take(&open).iter().map(|x| x.0).collect::<Vec<_>>(), [3]);
     }
 
     #[test]
