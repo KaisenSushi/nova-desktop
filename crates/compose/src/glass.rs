@@ -217,15 +217,6 @@ pub struct Shape {
     pub radius: f32,
 }
 
-impl Shape {
-    /// What both of them cover.
-    pub fn within(self, o: Shape) -> Shape {
-        let (a, b) = (self.rect, o.rect);
-        let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-        Shape { rect: rect(x, y, (a.right().min(b.right()) - x).max(0.0), (a.bottom().min(b.bottom()) - y).max(0.0)), radius: self.radius.max(o.radius) }
-    }
-}
-
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,

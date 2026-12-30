@@ -47,7 +47,7 @@ pub struct Cargo {
 
 /// The same glass, only `part` as wide.
 /// How long the compositor takes to show a change (measured: a panel that grew was this far behind its blur).
-const LAG: Duration = Duration::from_millis(24);
+const LAG: Duration = Duration::from_millis(45);
 
 fn narrow(s: Shape, part: f32) -> Shape {
     let w = (s.rect.w * part).max(s.radius * 2.0);
@@ -1268,7 +1268,9 @@ impl Overlay {
             if island { s.glass.native_underlay(false); continue; }
             // What the compositor was told shows a few frames later. The blur must not get ahead of the glass, on neither way.
             let late = now.checked_sub(LAG).unwrap_or(now);
-            let shape = s.glass.shape(late).within(s.glass.shape(now));
+            let (a, b, (ax, ay)) = (s.glass.shape(late), s.glass.shape(now), s.glass.anchor());
+            let (w, h) = (a.rect.w.min(b.rect.w), a.rect.h.min(b.rect.h));
+            let shape = Shape { rect: rect(a.rect.x + (a.rect.w - w) * ax, a.rect.y + (a.rect.h - h) * ay, w, h), radius: a.radius.max(b.radius) };
             if !s.glass.settled(late) { next = Some(now + Duration::from_millis(8)); }
             let r = shape.rect;
             let (x,y) = (r.x.round() as i32, r.y.round() as i32);

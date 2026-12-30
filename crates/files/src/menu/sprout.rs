@@ -74,14 +74,31 @@ pub(super) unsafe fn message(win: HWND, m: u32) {
     }
     if !begun { return; }
     let part = SPRING.sample(0.0, 0.0, 1.0, since.elapsed().as_secs_f32()).0;
-    if part >= 0.998 { end(win) } else { show(menu, size, at, part) }
+    if part >= 0.998 || ahead(menu, size, at, part) { end(win) } else { show(menu, size, at, part) }
 }
 
-unsafe fn show(menu: HWND, (w, h): (i32, i32), at: (f32, f32), part: f32) {
+fn seen((w, h): (i32, i32), at: (f32, f32), part: f32) -> [i32; 4] {
+    let inset = chrome::frame_inset();
+    grown((w - 2 * inset, h - 2 * inset), (2 * chrome::radius()).max(sc(12)), at, part)
+}
+
+/// Is the pointer on a row that is still to come? A click there would go to what is below.
+unsafe fn ahead(menu: HWND, size: (i32, i32), at: (f32, f32), part: f32) -> bool {
+    let (mut r, mut p, inset) = (RECT::default(), POINT::default(), chrome::frame_inset());
+    if GetWindowRect(menu, &mut r) == 0 || GetCursorPos(&mut p) == 0 { return false; }
+    beyond((p.x - r.left - inset, p.y - r.top - inset), (size.0 - 2 * inset, size.1 - 2 * inset), seen(size, at, part), sc(4))
+}
+/// Inside the box, but more than `near` outside of the part of it that is seen.
+fn beyond((x, y): (i32, i32), (w, h): (i32, i32), [l, t, r, b]: [i32; 4], near: i32) -> bool {
+    (0..w).contains(&x) && (0..h).contains(&y) && !((l - near..r + near).contains(&x) && (t - near..b + near).contains(&y))
+}
+
+unsafe fn show(menu: HWND, size: (i32, i32), at: (f32, f32), part: f32) {
     let (inset, r) = (chrome::frame_inset(), chrome::radius());
-    let [left, top, right, bottom] = grown((w - 2 * inset, h - 2 * inset), (2 * r).max(sc(12)), at, part);
+    let [left, top, right, bottom] = seen(size, at, part);
+    let one = (r > 0) as i32; // a round region leaves out its last column and row
     // Without drawing anything again: it is all there.
-    SetWindowRgn(menu, CreateRoundRectRgn(inset + left, inset + top, inset + right + 1, inset + bottom + 1, 2 * r, 2 * r), FALSE);
+    SetWindowRgn(menu, CreateRoundRectRgn(inset + left, inset + top, inset + right + one, inset + bottom + one, 2 * r, 2 * r), FALSE);
 }
 
 /// All of the menu is there, also when it was closed on the way: Windows keeps its window for the next one.
@@ -112,6 +129,14 @@ mod tests {
             }
         }
         assert_eq!(grown((240, 10), 22, (0.0, 0.0), 0.0), [0, 0, 22, 10], "lower than the drop");
+    }
+
+    #[test]
+    fn whoever_is_faster_gets_all_of_it() {
+        let seen = [0, 0, 60, 80];
+        assert!(beyond((30, 200), (240, 400), seen, 4) && beyond((70, 20), (240, 400), seen, 4));
+        assert!(!beyond((30, 40), (240, 400), seen, 4) && !beyond((62, 82), (240, 400), seen, 4), "on it, or as good as");
+        assert!(!beyond((-2, -2), (240, 400), seen, 4) && !beyond((300, 20), (240, 400), seen, 4), "not on the menu at all");
     }
 
     #[test]

@@ -97,7 +97,8 @@ impl Drop for Grow { fn drop(&mut self) { unsafe { super::sprout::begin(self.0, 
 /// Trims the light native popup frame and rounds the corners through `menu::chrome` (custom dark-menu chrome).
 /// `DRAWITEMSTRUCT::hwndItem` holds the menu's `HMENU`, not a window, which is why the popups are looked up by class:
 /// every menu, submenus included, is a `#32768` window of this thread.
-unsafe fn shape() {
+/// `grow`: a menu that is seen for the first time has just come up.
+unsafe fn shape(grow: bool) {
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
     EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
@@ -107,7 +108,7 @@ unsafe fn shape() {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         if w < 8 || h < 8 { continue }
         let new = halo::behind(hwnd, w, h, chrome::frame_inset(), chrome::radius());
-        let _grow = new.map(|win| Grow(hwnd, win, (w, h)));
+        let _grow = new.filter(|_| grow).map(|win| Grow(hwnd, win, (w, h)));
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h) { continue }
         if GLASS.get() { winrust_common::style::set_glass(hwnd, 0, Some(1)); }
         chrome::trim(hwnd, w, h); // custom: clip the light theme frame and keep rounded corners
@@ -156,8 +157,10 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         return true;
     }
     let di = &*(lp as *const DRAWITEMSTRUCT);
-    shape(); // every popup loses its frame, extension items included
-    let Some(e) = ours(di.CtlType, di.itemData) else { return false };
+    let e = ours(di.CtlType, di.itemData);
+    // Every popup loses its frame, extension items included. A menu of others may have been open for long when its first such row comes.
+    shape(e.is_some());
+    let Some(e) = e else { return false };
     if !GLASS.get() {
         row(e, di, di.hDC);
     } else {
