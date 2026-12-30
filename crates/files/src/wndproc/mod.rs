@@ -14,6 +14,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp != h as usize { desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), true); }
             return 0;
         }
+        if desk() && m != WM_NULL && m == desktop::renew::msg() { SetTimer(h, desktop::renew::TIMER, 2000, None); return 0; }
+        if desk() && m == WM_TIMER && wp == desktop::renew::TIMER { desktop::renew::tick(h); return 0; }
         if desk() && m == WM_SETTINGCHANGE {
             desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
         }

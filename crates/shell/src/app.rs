@@ -409,6 +409,7 @@ impl App {
         win::ready(host);
         if shell::active() {
             shell::hotkeys(a.link.post(Msg::Key));
+            rust_explorer::renew_desktop();
         }
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));

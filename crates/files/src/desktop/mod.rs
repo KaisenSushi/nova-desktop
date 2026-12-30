@@ -9,6 +9,7 @@ pub(super) use background::*;
 mod app_menu;
 pub(crate) mod menu;
 pub(crate) mod shadow;
+pub(crate) mod renew;
 pub(crate) use menu::{CLASSIC, classic_items, plain};
 pub(super) use menu::bg_menu;
 
