@@ -1574,7 +1574,8 @@ impl App {
             },
             reduced: !sys.animations || cfg.look.style == MotionStyle::None,
         };
-        if crate::icons::set_tile(smooth_core::tile::Tile::new(cfg.look.icons, &pal)) {
+        let light = os::apps::LIGHT.swap(!pal.dark, Relaxed) == pal.dark;
+        if crate::icons::set_tile(smooth_core::tile::Tile::new(cfg.look.icons, &pal)) || light {
             // They are asked for again as they are drawn.
             self.st.icons.borrow_mut().retain(|k, _| !crate::icons::is_app(k));
             self.dirty |= topic::ICONS | topic::APPS;

@@ -86,7 +86,13 @@ fn folder() -> PathBuf {
 }
 fn kept(key: &str, size: i32) -> PathBuf {
     let sum = key.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
-    folder().join(format!("{sum:016x}-{size}"))
+    // Those of the Store were kept on a square once, and can differ on something light.
+    let kind = match key.contains('!') {
+        true if apps::LIGHT.load(Relaxed) => "-light",
+        true => "-bare",
+        false => "",
+    };
+    folder().join(format!("{sum:016x}-{size}{kind}"))
 }
 fn age(file: &Path) -> Option<u64> {
     Some(file.metadata().ok()?.modified().ok()?.elapsed().ok()?.as_secs() / 86_400)

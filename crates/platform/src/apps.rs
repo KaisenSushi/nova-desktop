@@ -40,6 +40,10 @@ const fn package(pid: u32) -> PROPERTYKEY {
 }
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
+/// The small picture of an app of the Store, as its package names it.
+const SMALL_LOGO: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86D40B4D_9069_443C_819A_2A54090DCCEC), pid: 2 };
+/// Icons stand on something light.
+pub static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
 /// not claim every window of that program. The flag says whether the shortcut has arguments.
@@ -236,6 +240,9 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     }
     unsafe {
         let it = item(id).ok()?;
+        if let Some(p) = id.contains('!').then(|| bare(&it, px)).flatten() {
+            return Some(image::trim(p));
+        }
         if let Some(p) = drawn(&it, px) {
             return Some(image::trim(p));
         }
@@ -245,6 +252,52 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
         let _ = DeleteObject(b.into());
         p.map(image::trim)
     }
+}
+/// The icon of an app of the Store without anything behind it, as on the taskbar of Windows. Otherwise Windows puts it on a square
+/// in the accent colour.
+fn bare(it: &IShellItem, px: i32) -> Option<Pixels> {
+    let i: IShellItem2 = it.cast().ok()?;
+    let (place, logo) = (prop(&i, &PACKAGE_PLACE), prop(&i, &SMALL_LOGO));
+    if place.is_empty() || logo.is_empty() {
+        return None;
+    }
+    let logo = Path::new(&place).join(logo);
+    let names: Vec<String> = std::fs::read_dir(logo.parent()?).ok()?.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+    let name = bare_name(&names, &logo.file_stem()?.to_string_lossy(), px, LIGHT.load(std::sync::atomic::Ordering::Relaxed))?;
+    image::load(&logo.with_file_name(name).to_string_lossy(), px as u32).ok()
+}
+/// Which of the files it is: `Logo.targetsize-48_altform-unplated.png`, with its parts in any order. The smallest that is large
+/// enough, or the largest, unless that would be a blur.
+fn bare_name<'a>(names: &'a [String], stem: &str, px: i32, light: bool) -> Option<&'a String> {
+    let find = |form: &str| {
+        let mut all: Vec<(i32, &String)> = names
+            .iter()
+            .filter_map(|n| {
+                let low = n.to_lowercase();
+                let (parts, _) = low.strip_prefix(&stem.to_lowercase())?.strip_prefix('.')?.rsplit_once('.')?;
+                let parts: Vec<&str> = parts.split(['_', '.']).collect();
+                // Those for high contrast and other languages have more parts.
+                let size = parts.iter().find_map(|p| p.strip_prefix("targetsize-"))?.parse().ok()?;
+                (parts.len() == 2 && parts.contains(&form)).then_some((size, n))
+            })
+            .collect();
+        all.sort();
+        all.iter().find(|a| a.0 >= px).or(all.last().filter(|a| a.0 * 2 >= px)).map(|a| a.1)
+    };
+    light.then(|| find("altform-lightunplated")).flatten().or_else(|| find("altform-unplated"))
+}
+#[cfg(test)]
+#[test]
+fn an_icon_of_the_store_comes_without_its_square() {
+    let v: Vec<String> = ["Logo.png", "Logo.scale-200.png", "Logo.targetsize-48.png", "Logo.targetsize-24_altform-unplated.png", "Logo.targetsize-48_altform-unplated.png", "Logo.altform-unplated_targetsize-256.png",
+        "Logo.targetsize-48_altform-lightunplated.png", "Logo.targetsize-64_altform-unplated_contrast-black.png", "LogoBig.targetsize-64_altform-unplated.png"].map(String::from).into();
+    let at = |px, light| bare_name(&v, "logo", px, light).map(|s| s.as_str());
+    assert_eq!(at(40, false), Some("Logo.targetsize-48_altform-unplated.png"));
+    assert_eq!(at(64, false), Some("Logo.altform-unplated_targetsize-256.png"));
+    assert_eq!(at(300, false), Some("Logo.altform-unplated_targetsize-256.png"), "nearly large enough");
+    assert_eq!(at(40, true), Some("Logo.targetsize-48_altform-lightunplated.png"));
+    assert_eq!(at(256, true), Some("Logo.altform-unplated_targetsize-256.png"), "the light one would be a blur");
+    assert_eq!(bare_name(&v[..3], "logo", 40, false), None);
 }
 /// Is there an icon in this program? Some only give one to their windows.
 pub fn has_icon(exe: &str) -> bool {
