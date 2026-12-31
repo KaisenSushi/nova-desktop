@@ -607,8 +607,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            left: vec![Tray],
-            middle: vec![Apps],
+            left: vec![Apps, Tray],
+            middle: vec![],
             right: vec![Status],
             corners: 8,
             panel_corners: 28,
@@ -859,7 +859,7 @@ mod tests {
     #[test]
     fn everything_has_one_place_in_one_block() {
         let mut b = Bar::default();
-        assert_eq!(b.blocks(), [&vec![Island::Tray], &vec![Island::Apps], &vec![Island::Status]]);
+        assert_eq!(b.blocks(), [&vec![Island::Apps, Island::Tray], &vec![], &vec![Island::Status]]);
         for i in Island::ALL {
             b.show(*i);
             b.show(*i);

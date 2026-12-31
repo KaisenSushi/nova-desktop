@@ -170,7 +170,10 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        let mut st = State::new(Default::default(), look);
+        // These tests are about the layout with the apps in the middle.
+        st.cfg.bar.put(Island::Apps, 1, 0);
+        (Ctx { apps: 0, monitor: 0, w, h }, st)
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
