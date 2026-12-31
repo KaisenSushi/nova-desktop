@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "nova-dark"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -561,7 +561,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "smooth-compose"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "miniz_oxide 0.9.1",
  "smooth-motion",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "smooth-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -583,11 +583,11 @@ dependencies = [
 
 [[package]]
 name = "smooth-motion"
-version = "0.4.1"
+version = "0.4.2"
 
 [[package]]
 name = "smooth-platform"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "smooth-core",
  "windows",
@@ -597,14 +597,14 @@ dependencies = [
 
 [[package]]
 name = "smooth-shapes"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "smooth-shell"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "rust-explorer",
  "serde_json",

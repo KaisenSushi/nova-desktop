@@ -102,6 +102,17 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Has a tray app shown anything after the click?
+    TrayQuiet,
+}
+
+/// A tray icon that was clicked with the right button, and how things were then.
+pub struct Asked {
+    pub pid: u32,
+    pub key: String,
+    pub at: crate::acts::At,
+    pub front: isize,
+    pub seen: Vec<isize>,
 }
 
 struct TrayMenu {
@@ -303,6 +314,7 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub brought: Option<Brought>,
+    pub asked_tray: Option<Asked>,
     /// Whether what is open has had the keyboard, and how often it was asked for again.
     held_keys: (bool, u32),
     pub switch_all: Vec<isize>,
@@ -433,6 +445,7 @@ impl App {
             before: 0,
             passing: None,
             brought: None,
+            asked_tray: None,
             held_keys: (false, 0),
             active: false,
             tray_menu: None,
@@ -941,6 +954,15 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::TrayQuiet => {
+                if let Some(a) = self.asked_tray.take() {
+                    // Its menu, or anything else it does, comes to the front or can be seen.
+                    let quiet = wins::foreground() == a.front && wins::seen_of(a.pid).iter().all(|w| a.seen.contains(w));
+                    if quiet && self.shown.menu.is_none() && !self.game {
+                        self.own_tray_menu(a.pid, a.key, a.at);
+                    }
+                }
+            }
         }
     }
 
@@ -2494,6 +2516,11 @@ impl App {
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
         self.panel() == Some(&What::Quick(Quick::Main))
+    }
+    /// For a tray icon whose program does not answer: what can be done without it.
+    pub fn own_tray_menu(&mut self, pid: u32, key: String, at: crate::acts::At) {
+        let end = (pid != 0 && !wins::is_shell(pid)).then_some(pid);
+        self.act(Act::Open(What::Menu(Menu::Tray(end, key))), at);
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.

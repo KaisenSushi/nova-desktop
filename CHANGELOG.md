@@ -1,3 +1,9 @@
+## 0.4.2
+
+- A quick click on the bar counts even when the mouse flicks away. Icons and blocks move only when they are held for a moment first.
+- Programs in the background that do not answer a right click get a menu from Nova, with End task. For those that run as administrator
+  Windows asks first.
+
 ## 0.4.1
 
 - Four looks for the clock on the bar: one line, even, two lines or only the time (Settings, Bar, Clock style).

@@ -245,7 +245,13 @@ impl App {
                 }
             }
             Act::EndProcess(pid) => {
-                if !wins::end_task(pid) {
+                if wins::end_task(pid) {
+                } else if !wins::is_shell(pid) && wins::elevated(pid) {
+                    // It runs as administrator, so Windows asks first.
+                    util::thread("end", move || {
+                        util::run(&util::expand(r"%SystemRoot%\System32\taskkill.exe"), &format!("/F /PID {pid}"), true);
+                    });
+                } else {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
@@ -834,7 +840,15 @@ impl App {
             if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
             }
-            tray::click(&t, c, x, y, RECT { left, top, right, bottom });
+            let pid = tray::owner_pid(&t);
+            let (front, seen) = (wins::foreground(), wins::seen_of(pid));
+            if !tray::click(&t, c, x, y, RECT { left, top, right, bottom }) && !self.run.hands_off {
+                return self.own_tray_menu(pid, t.pin_key.clone(), at);
+            }
+            if c == tray::Click::Right && pid != 0 && !self.run.hands_off {
+                self.asked_tray = Some(crate::app::Asked { pid, key: t.pin_key.clone(), at, front, seen });
+                self.later(Tick::TrayQuiet, 900);
+            }
         }
     }
     pub fn copy(&self, t: &str) -> bool {

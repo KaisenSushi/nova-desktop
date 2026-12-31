@@ -710,19 +710,23 @@ pub enum Click {
 }
 
 /// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon itself is.
-pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
+/// Returns whether it got through. A program that runs as administrator does not hear one that does not.
+pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) -> bool {
     unsafe {
         if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
-            return;
+            return false;
         }
         *CLICKED.lock().unwrap() = Some(Clicked { hwnd: i.hwnd, uid: i.uid, guid: i.guid, place });
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
         let modern = i.version >= 4;
+        let heard = std::cell::Cell::new(true);
         let send = |msg: u32| {
             let (w, l) = if modern { (((y as u16 as usize) << 16) | x as u16 as usize, ((i.uid << 16) | msg) as isize) } else { (i.uid as usize, msg as isize) };
-            let _ = SendNotifyMessageW(hwnd(i.hwnd), i.callback, WPARAM(w), LPARAM(l));
+            if SendNotifyMessageW(hwnd(i.hwnd), i.callback, WPARAM(w), LPARAM(l)).is_err_and(|e| e.code() == E_ACCESSDENIED) {
+                heard.set(false);
+            }
         };
         send(WM_MOUSEMOVE);
         match c {
@@ -749,6 +753,7 @@ pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
                 send(WM_MBUTTONUP);
             }
         }
+        heard.get()
     }
 }
 fn window_pid(w: isize) -> u32 {

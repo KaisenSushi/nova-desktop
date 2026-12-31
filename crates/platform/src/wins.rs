@@ -218,6 +218,21 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
         open || !known(h) && IsWindowVisible(hwnd(h)).as_bool() && !IsIconic(hwnd(h)).as_bool()
     }
 }
+/// Everything of a program that can be seen, menus included.
+pub fn seen_of(process: u32) -> Vec<isize> {
+    unsafe extern "system" fn one(h: HWND, l: LPARAM) -> BOOL {
+        unsafe {
+            let (process, out) = &mut *(l.0 as *mut (u32, Vec<isize>));
+            if IsWindowVisible(h).as_bool() && pid(h) == *process {
+                out.push(id(h));
+            }
+        }
+        true.into()
+    }
+    let mut look = (process, vec![]);
+    let _ = unsafe { EnumWindows(Some(one), LPARAM(&mut look as *mut _ as isize)) };
+    look.1
+}
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }

@@ -33,6 +33,7 @@ pub enum Grab {
         y: f32,
         drag: Option<String>,
         take: Option<u64>,
+        since: Instant,
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
@@ -49,11 +50,20 @@ pub enum Grab {
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
+/// On the bar a press becomes a drag only when it is held for this long: many flick the mouse away while they click.
+const HOLD: Duration = Duration::from_millis(250);
+/// Until then, letting go beside what was pressed still counts as a click on it.
+const FLICK: Duration = Duration::from_millis(450);
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
+
+/// Was it a click on something `wide`, although the pointer has moved off it by `aside`?
+fn flicked(aside: f32, wide: f32, held: Duration) -> bool {
+    held < FLICK && aside.abs() <= wide
+}
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -132,9 +142,9 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
-            Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
+            Grab::Press { slot, place, x: px, y: py, drag, button, since, .. } => {
                 let far = (x - px).hypot(y - py);
-                if *button != Button::Left {
+                if *button != Button::Left || matches!(slot, Slot::Bar(_)) && since.elapsed() < HOLD {
                     return;
                 }
                 match (slot, drag.clone()) {
@@ -145,6 +155,8 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    // Pulled up or down an app goes nowhere, and neither do the others.
+                    (Slot::Bar(Island::Apps), Some(_)) => {}
                     (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
                         let (i, place, from) = (*i, *place, (*px, *py));
                         let grip = self.grip(n, i, from.0);
@@ -411,6 +423,7 @@ impl App {
 
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
+        self.asked_tray = None;
         // A click on our own glass is not one elsewhere; see `App::left`.
         if !self.screens.iter().any(|s| s.input == wins::foreground()) {
             win::clicked();
@@ -500,7 +513,7 @@ impl App {
                 Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: if slot == Slot::Bar(Island::Apps) && ((x - r.x).min(r.right() - x) <= 6.0
                     || (y - r.y).min(r.bottom() - y) <= 7.0 || win::held(VK_SHIFT)) {
                     None
-                } else { spot.drag.clone() }, take: spot.take }
+                } else { spot.drag.clone() }, take: spot.take, since: Instant::now() }
             }
         };
     }
@@ -550,13 +563,14 @@ impl App {
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {
-            Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
+            Grab::Press { win, slot, place, label, button: b, x: px, since, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
                 // The page may have changed in the meantime; then this is a different button.
-                if hit != Some((slot, Some(place))) || spot.label != label {
+                let flick = button == Button::Left && matches!(slot, Slot::Bar(_)) && flicked(x - px, from.w, since.elapsed());
+                if hit != Some((slot, Some(place))) && !flick || spot.label != label {
                     return;
                 }
                 let at = At { monitor, slot, from, x, y };
@@ -1638,6 +1652,14 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flick_is_still_a_click() {
+        let ms = Duration::from_millis;
+        assert!(flicked(3.0, 38.0, ms(120)) && flicked(-30.0, 38.0, ms(400)));
+        assert!(!flicked(3.0, 38.0, ms(900)), "held and taken away on purpose");
+        assert!(!flicked(90.0, 38.0, ms(120)), "on another app");
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {
