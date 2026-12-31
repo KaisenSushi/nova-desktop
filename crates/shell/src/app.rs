@@ -1683,10 +1683,7 @@ impl App {
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
-        let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
-        if crate::icons::SIZE.swap(px, Relaxed) != px {
-            self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
-        }
+        self.icon_pixels();
         self.restyle();
         // Both take a while to answer, and the panel that shows them should open complete.
         let _ = self.to.light.send(power::Cmd::Refresh);
@@ -1722,6 +1719,37 @@ impl App {
             return;
         }
         self.start_over();
+    }
+    /// Another size of the interface, in the same windows: the glass grows and what is on it fades over.
+    /// `part`: how many of the new units an old one is.
+    fn resize(&mut self, part: f32) {
+        self.close_menu();
+        self.shown.tip = None;
+        // The same pixels in other units.
+        if let Some(p) = &mut self.shown.settings_pos {
+            *p = (p.0 * part, p.1 * part);
+        }
+        if let Some(p) = &mut self.pointer {
+            (p.1, p.2) = (p.1 * part, p.2 * part);
+        }
+        for s in &mut self.screens {
+            let _ = s.rescale(&self.st);
+        }
+        self.icon_pixels();
+        self.restyle();
+        self.reserve();
+        self.look_around();
+    }
+    /// Pictures sharp enough for the finest screen. The old ones stay until the others are there.
+    fn icon_pixels(&mut self) {
+        let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
+        if crate::icons::SIZE.swap(px, Relaxed) != px {
+            let apps: Vec<String> = self.st.icons.borrow().keys().filter(|k| crate::icons::is_app(k)).cloned().collect();
+            for k in apps {
+                let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
+                self.to.loader.load(k, window);
+            }
+        }
     }
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
@@ -2793,13 +2821,15 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        if was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
                 self.open(p.what, Some(p.monitor), None);
             }
+        } else if was.general.size != now.general.size {
+            self.resize(was.general.size.factor() / now.general.size.factor());
         }
         let g = |c: &Config| {
             let g = &c.general;
@@ -2861,7 +2891,7 @@ impl App {
         if new(Island::Disk) || new(Island::Gpu) || was.bar.disk != now.bar.disk && now.bar.has(Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if (was.bar.corners, was.bar.panel_corners, was.bar.mark) != (now.bar.corners, now.bar.panel_corners, now.bar.mark) || was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if (was.bar.corners, was.bar.panel_corners, was.bar.mark) != (now.bar.corners, now.bar.panel_corners, now.bar.mark) || was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

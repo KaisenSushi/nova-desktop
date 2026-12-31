@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -127,7 +127,8 @@ impl Body {
         }
         self.strips.retain(|i, l| {
             // The glide lags behind a key held down: what it still shows has to stay.
-            let slack = if again { 1 } else { 4 };
+            // After a full repaint a strip that was not part of it would show old pixels.
+            let slack = if again { 0 } else { 4 };
             let keep = (from - slack..=to + slack).contains(i);
             if !keep {
                 let _ = kids.Remove(&l.visual);
@@ -195,10 +196,11 @@ impl Body {
         if to == self.scroll {
             return Ok(());
         }
+        // On a longer way there are strips that were never painted.
+        let spring = spring.filter(|_| (to - self.scroll).abs() <= self.area.h + tile(cx.scale));
         self.scroll = to;
-        let settings = matches!(w, What::Settings(_));
-        self.paint(cx, w, settings)?;
-        glide(&self.scroller, 0.0, -(to * cx.scale).round(), if settings { None } else { spring })?;
+        self.paint(cx, w, false)?;
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
@@ -211,7 +213,7 @@ impl Body {
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
-        self.paint(cx, w, matches!(w, What::Settings(_)))?;
+        self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
         self.mark(cx.scale, None)
     }
@@ -312,8 +314,10 @@ impl Page {
         let resized = (p.w, p.h) != (self.size.w, self.size.h);
         if resized {
             self.size = p;
-            glass.pin(&self.root, p.w, p.h)?;
-            glass.pin(&self.above, p.w, p.h)?;
+            for v in [&self.root, &self.above] {
+                // The apps are laid out from the left, and go with that edge.
+                if matches!(w, What::Island(Island::Apps)) { glass.pin_left(v, p.w, p.h)? } else { glass.pin(v, p.w, p.h)? }
+            }
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
@@ -327,7 +331,7 @@ impl Page {
         })?;
         self.out = out;
         self.parts(cx, w)?;
-        self.sprites(cx)?;
+        self.sprites(cx, resized)?;
         match self.out.body {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
@@ -467,8 +471,11 @@ impl Page {
     }
 
     /// Match the sprites on screen with the ones the view declared: move, change, add, remove.
-    fn sprites(&mut self, cx: &Cx) -> Result<()> {
+    /// `resized`: the glass is on its way to another size.
+    fn sprites(&mut self, cx: &Cx, resized: bool) -> Result<()> {
         let k = cx.scale;
+        // As the glass does, and a new one only when the glass has got to its place.
+        let (spring, wait) = if resized { (cx.motion.retreat(), cx.motion.content_in().mul_f32(0.95)) } else { (cx.motion.follow(), Duration::ZERO) };
         let kids = self.above.Children()?;
         let list = std::mem::take(&mut self.out.sprites);
         let first = self.sprites.is_empty();
@@ -491,7 +498,10 @@ impl Page {
                         d.color(cx.gfx, *col)?;
                     }
                     if self.held.is_none() || s.key.strip_prefix("dot:") != self.held.as_deref() {
-                        d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                        d.go(r, q, spring, cx.motion.content_in())?;
+                        if fresh && !first && !wait.is_zero() {
+                            fade(&d.visual, Some(0.0), 1.0, cx.motion.content_in(), wait)?;
+                        }
                     }
                 }
                 _ => {
@@ -511,26 +521,33 @@ impl Page {
                             draw_sprite(p, &cx.st.pal, &s.draw, a)
                         })?;
                         l.stretch()?;
-                        l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
-                        holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                        // As large as its holder, which may still be growing.
+                        l.visual.SetSize(Vector2::default())?;
+                        l.visual.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
                     }
-                    if fresh {
-                        // It stands on the edge of the screen.
+                    if fresh || live.sprite.r.w != s.r.w {
+                        // On the spring its place is on, so its middle stands still. It stands on the edge of the screen.
+                        let on = cx.motion.follow().filter(|_| !fresh);
                         let ground = self.ground(cx, r.h);
-                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
-                    }
-                    if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 40.0 * k, GROWTH)?;
+                        if fresh {
+                            holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                        }
+                        go(holder, h!("Size.X"), None, r.w, on, Duration::ZERO)?;
+                        go(holder, h!("Size.Y"), None, r.h, on, Duration::ZERO)?;
+                        for v in [holder.cast::<Visual>()?, l.visual.cast()?] {
+                            go(&v, h!("CenterPoint.X"), None, r.w / 2.0, on, Duration::ZERO)?;
+                            go(&v, h!("CenterPoint.Y"), None, ground, on, Duration::ZERO)?;
                         }
                     }
+                    if fresh && s.magnify && cx.st.cfg.bar.magnify && !cx.motion.reduced {
+                        cx.lens.attach(&holder.cast()?, 40.0 * k, GROWTH)?;
+                    }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        glide(holder, r.x, r.y, spring.filter(|_| !fresh))?;
                     }
                     if fresh && !first {
-                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), wait)?;
+                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), wait)?;
                     }
                 }
             }
@@ -691,7 +708,8 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
-        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
+        // Quick enough that it does not trail behind a fast pointer.
+        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback().map(|s| Spring::new(s.omega * 3.0, 1.0)));
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
             spring.filter(|_| {
@@ -908,7 +926,10 @@ impl Surface {
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         let (cast, size) = views::shadow(&self.what, cx.ctx);
         self.glass.cast(cast, size);
-        let time = if self.glass.recolours(&cx.st.pal) { cx.motion.content_in() * 2 } else { Duration::ZERO };
+        // Other colours and another size of the interface fade over.
+        let p = px(self.rect, cx.scale);
+        let sized = (p.w, p.h) != (self.page.size.w, self.page.size.h);
+        let time = if sized || self.glass.recolours(&cx.st.pal) { cx.motion.content_in() * 2 } else { Duration::ZERO };
         self.glass.style(style, &cx.st.pal, time)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);

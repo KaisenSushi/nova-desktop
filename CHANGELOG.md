@@ -6,6 +6,10 @@
 - An icon that is dragged on the bar stays among the icons, its preview closes, and a block takes its glass along.
 - The blocks of the bar keep their order in the settings, whatever is chosen for them.
 - Title and artist stand in the middle of the bar.
+- Icons on the bar move together with it when a program opens or closes, and grow smoothly when their size is changed. Another size of the
+  interface grows too, and the settings stay where they are.
+- Scrolling in the settings is smooth, and the highlight in menus keeps up with a fast pointer.
+- Dark icons: rings and hexagons stay whole, several colours stay as they are, and there are no more ragged white edges.
 
 ## 0.4.2
 

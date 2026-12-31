@@ -590,7 +590,8 @@ impl Overlay {
                         _ if held || unseen || at_once => None,
                         // With the glass under it.
                         _ if was != joined => if joined { motion.retreat() } else { motion.panel() },
-                        _ if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
+                        // What lies on the glass of a block moves with it.
+                        _ if *i != Island::Pill || r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
@@ -685,7 +686,10 @@ impl Overlay {
                     let before = s.rect;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    let spring = if jump || matches!(p.what, What::Settings(_)) && shown.settings_pos.is_some() {
+                    // Dragged they are where the pointer is; only another size of them grows.
+                    let (at, to) = (s.glass.target().rect, px(r, self.scale));
+                    let dragged = matches!(p.what, What::Settings(_)) && shown.settings_pos.is_some() && (at.w - to.w).abs() < 2.0 && (at.x, at.y) != (to.x, to.y);
+                    let spring = if jump || dragged {
                         None
                     } else if s.what == What::Find && p.what == What::Find {
                         // Critically damped (no overshoot) so typing in Quick Search never bounces wildly.
@@ -1167,6 +1171,17 @@ impl Overlay {
         if std::mem::replace(&mut self.kept_off, on) != on {
             self.mask(st);
         }
+    }
+    /// Another size of the interface, in the same windows. `restyle` has to follow.
+    pub fn rescale(&mut self, st: &State) -> Result<()> {
+        self.scale = self.m.scale * st.cfg.general.size.factor();
+        (self.ctx.w, self.ctx.h) = (self.m.w as f32 / self.scale, self.m.h as f32 / self.scale);
+        let touch = Touch::new(&self.gfx, (620.0 * self.scale, 150.0 * self.scale), st.pal.accent.alpha(0.55))?;
+        let kids = self.touch.visual.Parent()?.Children()?;
+        kids.Remove(&self.touch.visual)?;
+        kids.InsertAtBottom(&touch.visual)?;
+        self.touch = touch;
+        Ok(())
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {

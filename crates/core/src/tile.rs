@@ -31,7 +31,13 @@ impl Tile {
         }
         let src = Picture { w, h, bgra };
         let inside = src.bounds()?;
-        let plate = src.plate(inside);
+        let round = src.round(inside);
+        let plate = src.plate(inside, round);
+        // A white sign takes the colour of its plate, if it has none of its own and that one can be seen on black.
+        let dye = plate.is_some_and(|(t, u)| {
+            let p = t.mix(u, 0.5);
+            spread(p) > 0.15 && p.r.max(p.g).max(p.b) >= 0.5 && !src.coloured(inside, (t, u), round)
+        });
         let n = w.max(h);
         let size = n as f32;
         // A plate becomes the tile. Anything else lies on it.
@@ -39,7 +45,6 @@ impl Tile {
         let k = (inside.2 - inside.0).max(inside.3 - inside.1) / (size * share);
         let mid = ((inside.0 + inside.2) / 2.0, (inside.1 + inside.3) / 2.0);
         let tones = src.tones(inside);
-        let round = plate.is_some() && src.round(inside);
         let mut out = vec![0u8; n * n * 4];
         for y in 0..n {
             for x in 0..n {
@@ -52,7 +57,7 @@ impl Tile {
                 let mut c = over(self.plate.fill.0.mix(self.plate.fill.1, down), self.plate.edge.alpha(self.plate.edge.a * rim * (1.0 - 0.75 * down)));
                 let at = (mid.0 + (px - size / 2.0) * k, mid.1 + (py - size / 2.0) * k);
                 if let Some(s) = src.at(at, k).filter(|_| plate.is_none() || !src.rim(at, inside, round)) {
-                    c = over(c, self.sign(s, plate.map(|p| p.0.mix(p.1, ((at.1 - inside.1) / (inside.3 - inside.1)).clamp(0.0, 1.0))), tones));
+                    c = over(c, self.sign(s, plate.map(|p| p.0.mix(p.1, ((at.1 - inside.1) / (inside.3 - inside.1)).clamp(0.0, 1.0))), dye, tones));
                 }
                 let a = c.a * cover;
                 let i = (y * n + x) * 4;
@@ -63,18 +68,18 @@ impl Tile {
         }
         Some((n, out))
     }
-    /// What a pixel of the picture becomes. `plate`: the colour of its background there.
-    fn sign(&self, s: Color, plate: Option<Color>, (low, high): (f32, f32)) -> Color {
+    /// What a pixel of the picture becomes. `plate`: the colour of its background there. `dye`: the sign takes that colour.
+    fn sign(&self, s: Color, plate: Option<Color>, dye: bool, (low, high): (f32, f32)) -> Color {
         let mut much = s.a;
         if let Some(p) = plate {
-            let far = ((s.r - p.r).powi(2) + (s.g - p.g).powi(2) + (s.b - p.b).powi(2)).sqrt();
-            much *= ((far - 0.10) / 0.22).clamp(0.0, 1.0);
+            much *= ((far(s, p) - 0.10) / 0.22).clamp(0.0, 1.0);
         }
         if self.style == Icons::Dark {
             // A white sign on a colour becomes that colour on black; others stay as they are.
             let c = match plate {
-                Some(p) if spread(p) > 0.15 && spread(s) < 0.18 => p.mix(Color::WHITE, 0.12),
-                Some(_) if light(s) < 0.25 => Color::WHITE,
+                Some(p) if dye => p.mix(Color::WHITE, 0.12),
+                // Black on something light. On a dark plate it is only the soft edge of a light sign.
+                Some(p) if light(s) < 0.25 && light(p) >= 0.25 => Color::WHITE,
                 _ => s,
             };
             return Color { a: much, ..c };
@@ -96,6 +101,9 @@ fn light(c: Color) -> f32 {
 }
 fn spread(c: Color) -> f32 {
     c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b)
+}
+fn far(a: Color, b: Color) -> f32 {
+    ((a.r - b.r).powi(2) + (a.g - b.g).powi(2) + (a.b - b.b).powi(2)).sqrt()
 }
 fn over(under: Color, c: Color) -> Color {
     let a = c.a + under.a * (1.0 - c.a);
@@ -170,7 +178,7 @@ impl Picture<'_> {
         (b.2 > b.0 + 2 && b.3 > b.1 + 2).then_some((b.0 as f32, b.1 as f32, b.2 as f32, b.3 as f32))
     }
     /// The colours at the top and at the bottom of its background, if it has one that a sign stands on.
-    fn plate(&self, b: Bounds) -> Option<(Color, Color)> {
+    fn plate(&self, b: Bounds, round: bool) -> Option<(Color, Color)> {
         let (w, h) = (b.2 - b.0, b.3 - b.1);
         if !(0.85..=1.18).contains(&(w / h)) {
             return None;
@@ -200,7 +208,37 @@ impl Picture<'_> {
                 sign += usize::from(!near(&spot(fx, fy), t.mix(u, fy)));
             }
         }
-        (sign * 100 > all * 3 && sign * 100 < all * 78).then_some((t, u))
+        // More than half of a disc is no sign: that is a disc with a thick ring.
+        if sign * 100 <= all * 3 || sign * 100 >= all * if round { 50 } else { 78 } {
+            return None;
+        }
+        // The edge of a round plate is cut off, so nothing may be drawn there: no ring, and no corners of a hexagon.
+        let other = (0..72)
+            .map(|i| i as f32 * std::f32::consts::PI / 36.0)
+            .filter(|a| {
+                let (y, x) = a.sin_cos();
+                let edge = (0..6).map(|i| 0.5 - 0.01 * i as f32).map(|r| spot(0.5 + r * x, 0.5 + r * y)).find(|c| c.a > 0.9);
+                edge.is_none_or(|c| !near(&c, t.mix(u, 0.5 + 0.47 * y)))
+            })
+            .count();
+        (!round || other <= 12).then_some((t, u))
+    }
+    /// Are there areas of another colour on its plate? The soft edge of a white sign is none.
+    fn coloured(&self, b: Bounds, (t, u): (Color, Color), round: bool) -> bool {
+        let (mut own, mut all) = (0, 0);
+        for y in b.1 as usize..b.3 as usize - 1 {
+            for x in b.0 as usize..b.2 as usize - 1 {
+                let at = (x as f32 + 0.5, y as f32 + 0.5);
+                if self.rim(at, b, round) {
+                    continue;
+                }
+                all += 1;
+                let c = self.pixel(x, y);
+                let flat = far(c, self.pixel(x + 1, y)) < 0.06 && far(c, self.pixel(x, y + 1)) < 0.06;
+                own += usize::from(flat && c.a > 0.9 && spread(c) >= 0.18 && far(c, t.mix(u, (at.1 - b.1) / (b.3 - b.1))) > 0.2);
+            }
+        }
+        own * 50 > all
     }
     /// The darkest and the lightest of it, without the few outermost.
     fn tones(&self, b: Bounds) -> (f32, f32) {
@@ -277,5 +315,81 @@ mod tests {
             assert_eq!((n, p.len()), (w.max(h), w.max(h) * w.max(h) * 4));
         }
         assert!(Tile::new(Icons::Original, &Palette::new(Color::WHITE, 0.8, &Main::new(true))).is_none());
+    }
+
+    /// A drawing at any size with soft edges. `f` gives red, green and blue; both sides run from 0 to 1.
+    fn drawn(n: usize, f: impl Fn(f32, f32) -> Option<[u8; 3]>) -> Vec<u8> {
+        let mut out = vec![];
+        for i in 0..n * n {
+            let mut sum = [0u32; 4];
+            for j in 0..64 {
+                let place = |p: usize, q: usize| (p as f32 + (q as f32 + 0.5) / 8.0) / n as f32;
+                if let Some([r, g, b]) = f(place(i % n, j % 8), place(i / n, j / 8)) {
+                    for (s, v) in sum.iter_mut().zip([b, g, r, 255]) {
+                        *s += u32::from(v);
+                    }
+                }
+            }
+            out.extend(sum.map(|v| (v / 64) as u8));
+        }
+        out
+    }
+    fn dark(n: usize, f: impl Fn(f32, f32) -> Option<[u8; 3]>) -> Vec<u8> {
+        tile(Icons::Dark, true).dress(n, n, &drawn(n, f)).unwrap().1
+    }
+    /// Blue, green, red.
+    fn spot(p: &[u8], n: usize, x: f32, y: f32) -> [u8; 3] {
+        p[((y * n as f32) as usize * n + (x * n as f32) as usize) * 4..][..3].try_into().unwrap()
+    }
+    /// The most there is of a colour in the middle: 0 is blue, 2 is red.
+    fn most(p: &[u8], n: usize, colour: usize) -> u8 {
+        let inner = n / 5 + 1..n * 4 / 5;
+        inner.clone().flat_map(|y| inner.clone().map(move |x| (y * n + x) * 4 + colour)).map(|i| p[i]).max().unwrap()
+    }
+    fn off(x: f32, y: f32) -> f32 {
+        (x - 0.5).hypot(y - 0.5)
+    }
+    fn square(x: f32, y: f32) -> bool {
+        (x - 0.5).abs().max((y - 0.5).abs()) < 0.13
+    }
+    /// How far inside a hexagon.
+    fn hexagon(x: f32, y: f32) -> f32 {
+        let (u, v) = ((x - 0.5).abs(), (y - 0.5).abs());
+        0.5 - (v / 0.866).max(u + v * 0.5 / 0.866)
+    }
+    #[test]
+    fn a_ring_and_a_hexagon_are_no_plates() {
+        const INK: [u8; 3] = [20; 3];
+        for n in [32, 40, 48, 64] {
+            let p = dark(n, |x, y| (off(x, y) < 0.5).then(|| if off(x, y) > 0.47 || square(x, y) { [255; 3] } else { INK }));
+            let ring = (n / 10 + 1..n * 36 / 100).map(|x| p[(n / 2 * n + x) * 4 + 2]).max().unwrap();
+            assert!(ring > 120 && spot(&p, n, 0.5, 0.32)[2] < 28, "{n}: {ring}");
+            let p = dark(n, |x, y| (hexagon(x, y) > 0.0).then(|| if square(x, y) { INK } else { [255; 3] }));
+            assert!(spot(&p, n, 0.5, 0.32)[2] > 240 && spot(&p, n, 0.5, 0.5)[2] < 60, "{n}: white");
+            let p = dark(n, |x, y| (hexagon(x, y) > 0.0).then(|| if hexagon(x, y) < 0.1 || square(x, y) { [255; 3] } else { INK }));
+            assert!(spot(&p, n, 0.5, 0.32)[2] < 60 && spot(&p, n, 0.5, 0.5)[2] > 240, "{n}: dark with a border");
+        }
+    }
+    #[test]
+    fn only_a_white_sign_takes_the_colour_of_its_plate() {
+        for n in [32, 40, 48, 64] {
+            // Like Chromium: a white ring round a blue middle.
+            let p = dark(n, |x, y| (off(x, y) < 0.5).then(|| if off(x, y) < 0.19 { [26, 115, 232] } else if off(x, y) < 0.25 { [255; 3] } else { [11, 42, 92] }));
+            let mid = spot(&p, n, 0.5, 0.5);
+            assert!(most(&p, n, 2) > 230 && mid[0] > 200 && mid[2] < 60, "{n}: {mid:?}");
+            let p = dark(n, |x, y| (off(x, y) < 0.5).then(|| if square(x, y) { [255; 3] } else { [88, 101, 242] }));
+            assert!(most(&p, n, 2) < 120, "{n}: white specks round the sign");
+            let p = dark(n, |x, y| (off(x, y) < 0.5).then(|| if square(x, y) { [20; 3] } else { [30, 215, 96] }));
+            assert!(most(&p, n, 2) < 70, "{n}: white lines along a black sign");
+            let p = dark(n, |x, y| Some(if square(x, y) { [255; 3] } else { [204, 0, 0] }));
+            assert!(most(&p, n, 2) > 190 && most(&p, n, 0) < 60, "{n}: a deep red stays");
+        }
+    }
+    #[test]
+    fn a_sign_on_a_dark_plate_has_no_white_edge() {
+        for n in [32, 40, 48, 64] {
+            let p = dark(n, |x, y| Some(if off(x, y) < 0.25 { [245, 130, 20] } else { [34; 3] }));
+            assert!(most(&p, n, 0) < 60 && most(&p, n, 2) > 230, "{n}");
+        }
     }
 }
