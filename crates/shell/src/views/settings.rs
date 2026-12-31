@@ -403,6 +403,15 @@ fn rows(l: &mut List, p: Page) {
             if st.sound.mic.is_some() {
                 l.toggle(tr("Microphone button"), tr("Switches the microphone off and on for all apps"), cfg.bar.mic, |c| c.bar.mic ^= true);
             }
+            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && cfg.bar.shows == Shows::Music, |c| {
+                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
+                    c.bar.shows = Shows::Greeting;
+                    c.bar.remove(Island::Pill);
+                } else {
+                    c.bar.shows = Shows::Music;
+                    c.bar.show(Island::Pill);
+                }
+            });
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -435,15 +444,6 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.pick(island_name(i), "", &items);
             }
-            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && cfg.bar.shows == Shows::Music, |c| {
-                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
-                    c.bar.shows = Shows::Greeting;
-                    c.bar.remove(Island::Pill);
-                } else {
-                    c.bar.shows = Shows::Music;
-                    c.bar.show(Island::Pill);
-                }
-            });
             if cfg.bar.has(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
