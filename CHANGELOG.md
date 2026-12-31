@@ -1,3 +1,8 @@
+## Unreleased
+
+- Start and the apps are on the left of the bar by default. A layout that is already saved stays as it is; Settings, Bar, Blocks, Apps moves
+  them back to the middle.
+
 ## 0.4.3
 
 - A third Alt+Tab: Compact shows only the icons and the name of the chosen window (Settings, General).
