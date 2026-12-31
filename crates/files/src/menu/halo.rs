@@ -39,9 +39,17 @@ pub(super) unsafe fn region(w: i32, h: i32, inset: i32, r: i32, pad: i32) -> HRG
     all
 }
 
+/// What the edge in between is made of, and the line of one pixel round it: a colour, and how much it covers.
+struct Edge { bg: (u32, f32), line: (u32, f32) }
+/// Round glass the dark line of a menu without it would stand out black, so it is a breath of light, or of shade on light glass.
+fn edge(much: u8, line: u32, light: bool) -> Edge {
+    if much == 0 { return Edge { bg: (pal().bg, 1.0), line: (line, 1.0) }; }
+    Edge { bg: (pal().bg, much as f32 / 255.0), line: if light { (0, 0.10) } else { (0x00FF_FFFF, 0.13) } }
+}
+
 /// The picture behind a `w` by `h` box, `by` wider on every side: premultiplied, nothing where the menu itself is. Round
 /// the box goes a line of one pixel.
-fn picture(w: i32, h: i32, r: f32, by: i32, (bg, line): (u32, u32), out: &mut [u32]) {
+fn picture(w: i32, h: i32, r: f32, by: i32, e: &Edge, out: &mut [u32]) {
     let full = w + 2 * by;
     for (i, p) in out.iter_mut().enumerate() {
         let (x, y) = (i as i32 % full - by, i as i32 / full - by);
@@ -49,8 +57,10 @@ fn picture(w: i32, h: i32, r: f32, by: i32, (bg, line): (u32, u32), out: &mut [u
         *p = if own(d) { 0 } else {
             let (edge, rim) = ((0.5 - d).clamp(0.0, 1.0), (1.5 - d).clamp(0.0, 1.0));
             let t = (1.0 - d.max(0.0) / by as f32).max(0.0);
-            let a = rim + DARK * t * t * t * (1.0 - rim);
-            let c = |s: u32| ((bg >> s & 255) as f32 * edge + (line >> s & 255) as f32 * (rim - edge)).round() as u32;
+            let (body, thin) = (edge * e.bg.1, (rim - edge) * e.line.1);
+            // The shadow goes on under what can be seen through.
+            let a = body + thin + DARK * t * t * t * (1.0 - body - thin);
+            let c = |s: u32| ((e.bg.0 >> s & 255) as f32 * body + (e.line.0 >> s & 255) as f32 * thin).round() as u32;
             ((a * 255.0).round() as u32) << 24 | c(0) << 16 | c(8) << 8 | c(16)
         };
     }
@@ -95,7 +105,7 @@ pub(super) unsafe fn behind(menu: HWND, w: i32, h: i32, inset: i32, r: i32) -> O
     let mut bits = ptr::null_mut();
     let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
     if !bmp.is_null() {
-        picture(bw, bh, r as f32, by, (pal().bg, crate::ui::veil_now().1), std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
+        picture(bw, bh, r as f32, by, &{ let (much, line) = crate::ui::veil_now(); edge(much, line, crate::ui::light_glass()) }, std::slice::from_raw_parts_mut(bits.cast(), (size.cx * size.cy) as usize));
         let old = SelectObject(dc, bmp);
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 0, AlphaFormat: AC_SRC_ALPHA as u8 };
         UpdateLayeredWindow(win, ptr::null_mut(), &POINT { x: 0, y: 0 }, &size, dc, &POINT { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
@@ -156,7 +166,7 @@ mod tests {
     fn the_menu_and_what_is_behind_it_meet_without_a_gap() {
         let (w, h, r, by) = (60, 40, 8.0, 20);
         let mut p = vec![0u32; ((w + 2 * by) * (h + 2 * by)) as usize];
-        picture(w, h, r, by, (0x00181818, 0x00242424), &mut p);
+        picture(w, h, r, by, &Edge { bg: (0x0018_1818, 1.0), line: (0x0024_2424, 1.0) }, &mut p);
         let at = |x: i32, y: i32| p[((y + by) * (w + 2 * by) + x + by) as usize];
         for y in 0..h {
             let x = first(y, w, h, r).unwrap_or(w / 2);
@@ -168,5 +178,15 @@ mod tests {
         // the same on every side
         assert_eq!([a(-5, 20), a(w + 4, 20)], [a(30, -5); 2]);
         assert_eq!(a(30, h + 4), a(30, -5));
+    }
+
+    #[test]
+    fn round_glass_goes_no_black_line() {
+        let (w, h, r, by) = (60, 40, 8.0, 20);
+        let mut p = vec![0u32; ((w + 2 * by) * (h + 2 * by)) as usize];
+        picture(w, h, r, by, &Edge { bg: (0, 0.7), line: (0x00FF_FFFF, 0.13) }, &mut p);
+        let line = p[((20 + by) * (w + 2 * by) + by - 1) as usize];
+        assert!(line >> 24 < 70 && line & 255 > 25, "{line:08x}");
+        assert!(p.iter().all(|p| [0, 8, 16].iter().all(|s| p >> s & 255 <= p >> 24)), "premultiplied");
     }
 }

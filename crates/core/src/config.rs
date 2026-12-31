@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// The clock on the bar: the date small beside the time, both alike, one above the other, or only the time.
+    ClockLook { Line, Even, Rows, Time }
+);
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -118,6 +122,8 @@ pub enum Island {
     Tray,
     ShowDesktop,
     Gpu,
+    /// What is playing, and only while something is.
+    Music,
 }
 
 impl Island {
@@ -135,6 +141,7 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
         Island::Gpu,
+        Island::Music,
     ];
     /// The apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -319,6 +326,7 @@ pub struct Bar {
     pub panel_corners: u8,
     /// What is on the start button, unless there is a picture for it.
     pub mark: Mark,
+    pub clock_look: ClockLook,
     pub maximised: Maximised,
     pub shows: Shows,
     /// Words of one's own for the greeting.
@@ -427,13 +435,25 @@ impl Bar {
         let v = &mut self.blocks_mut()[block];
         v.insert(at.min(v.len()), i);
     }
+    /// The music was one of the things the greeting could show. It has a block of its own now, where the greeting was.
+    fn music_alone(&mut self) {
+        if self.shows == Shows::Music {
+            self.shows = Shows::Greeting;
+            if let Some((block, at)) = self.place(Island::Pill) {
+                self.remove(Island::Pill);
+                if !self.has(Island::Music) {
+                    self.put(Island::Music, block, at);
+                }
+            }
+        }
+    }
     /// Where it goes when it is switched on and nobody says where.
     pub fn show(&mut self, i: Island) {
         if self.has(i) {
             return;
         }
         match i {
-            Island::Tray | Island::Pill => self.put(i, 0, usize::MAX),
+            Island::Tray | Island::Pill | Island::Music => self.put(i, 0, usize::MAX),
             Island::Apps => self.put(i, 1, usize::MAX),
             Island::Status | Island::ShowDesktop => self.put(i, 2, usize::MAX),
             _ => {
@@ -593,6 +613,7 @@ impl Default for Bar {
             corners: 8,
             panel_corners: 28,
             mark: Mark::Windows,
+            clock_look: ClockLook::Line,
             maximised: Maximised::Join,
             shows: Shows::Greeting,
             text: String::new(),
@@ -709,6 +730,7 @@ impl Config {
         for must in [Island::Apps, Island::Status] {
             self.bar.show(must);
         }
+        self.bar.music_alone();
         self.bar.corners = self.bar.corners.min(Bar::CORNERS_MAX);
         // An app is in one group only.
         let mut met = vec![];
@@ -754,6 +776,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_gets_a_block_where_the_greeting_showed_it() {
+        let c = Config::parse("[bar]\nleft = [\"tray\", \"pill\"]\nshows = \"music\"\n");
+        assert_eq!((c.bar.left.as_slice(), c.bar.shows), ([Island::Tray, Island::Music].as_slice(), Shows::Greeting));
+        let c = Config::parse("[bar]\nleft = [\"pill\"]\nshows = \"everything\"\n");
+        assert_eq!(c.bar.left, [Island::Pill], "all kinds of news go on as they were");
+    }
     #[test]
     fn apps_join_and_leave_a_group() {
         let mut b = Bar::default();

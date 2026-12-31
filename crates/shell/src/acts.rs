@@ -597,6 +597,14 @@ impl App {
             }
             Act::Permanent(_) if self.st.permanent.busy => {}
             Act::Permanent(on) => self.permanent(on),
+            Act::RenewDesktop => {
+                self.st.toast = None;
+                if self.st.desk_old && !self.st.desk_busy {
+                    self.st.desk_busy = true;
+                    crate::renew::start(&self.link);
+                }
+                self.dirty |= topic::VIEW | topic::NOTES;
+            }
             Act::PermanentLater => {
                 self.st.permanent.later = true;
                 self.dirty |= topic::VIEW;

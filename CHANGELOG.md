@@ -1,3 +1,11 @@
+## 0.4.1
+
+- Four looks for the clock on the bar: one line, even, two lines or only the time (Settings, Bar, Clock style).
+- Music is a block of the bar like the others: off, left, middle or right, next to the greeting or without it.
+- Menus of glass have a fine light edge instead of a black line.
+- After an update Nova says when the desktop still runs the old version, and starts it again at a click, without signing out. It waits while
+  files are being copied.
+
 ## 0.4.0
 
 - A large music panel: click the music on the bar for the cover, the position in the song, the buttons and the volume. Shuffle and repeat are

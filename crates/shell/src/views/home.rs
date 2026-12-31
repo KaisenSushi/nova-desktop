@@ -41,7 +41,7 @@ fn agenda_height(st: &State) -> f32 {
 
 /// The player and the timer: always, or while the greeting tells of them. A timer that runs can always be stopped.
 fn shows_media(st: &State) -> bool {
-    st.track.is_some() && (st.cfg.home.media || greets_with(st, Shows::Music))
+    st.track.is_some() && (st.cfg.home.media || st.cfg.bar.has(Island::Music) || greets_with(st, Shows::Music))
 }
 fn shows_timer(st: &State) -> bool {
     st.cfg.home.timer || st.timer.is_some() || greets_with(st, Shows::Timer)

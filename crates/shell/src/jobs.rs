@@ -82,6 +82,8 @@ pub enum Msg {
     Wallpapers(Vec<String>),
     /// Windows shows another picture than before.
     OtherWallpaper,
+    /// The desktop was started again, or was busy.
+    Renewed(bool),
     ChosenPlace(String),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.

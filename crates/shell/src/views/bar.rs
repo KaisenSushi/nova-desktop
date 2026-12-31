@@ -130,7 +130,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         // It has buttons of its own.
-                        To::Reopen => Act::None,
+                        To::Reopen | To::Renew => Act::None,
                     },
                 )
             }
@@ -146,6 +146,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Idle => (words(st), Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Music => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player))),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         // Its details are in the Task Manager.
@@ -288,6 +289,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
+        Island::Music => return media(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -340,11 +342,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+            let time = st.clock(minutes(st.now));
+            let widest = st.clock(20 * 60);
+            let date = format!("{} {}", weekday_short(day.weekday()), day.d);
+            let now = smooth_core::i18n::long_date(day) + ", " + &time;
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                use smooth_core::config::ClockLook;
+                match st.cfg.bar.clock_look {
+                    ClockLook::Line => {
+                        f.text(&date, 13.0, 400, c.dim);
+                        f.gap(7.0);
+                        f.sized(&time, &widest, 13.5, 600, c.text);
+                    }
+                    ClockLook::Even => {
+                        f.text(&date, 13.0, 400, c.text);
+                        f.gap(9.0);
+                        f.sized(&time, &widest, 13.0, 400, c.text);
+                    }
+                    ClockLook::Rows => {
+                        let w = f.sh.measure(&widest, 12.5, 600, None).0.max(f.sh.measure(&date, 11.0, 400, None).0).ceil() + 2.0;
+                        f.add(w, |ui, r| {
+                            ui.right(&time, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
+                            ui.right(&date, rect(r.x, r.cy(), r.w, 15.0), 11.0, 400, c.dim);
+                        });
+                    }
+                    ClockLook::Time => f.sized(&time, &widest, 13.5, 600, c.text),
+                }
             });
             f.gap(4.0);
             return;
@@ -588,6 +611,50 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// What is playing, with its buttons.
+fn media(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let Some(t) = &st.track else { return };
+    f.gap(8.0);
+    f.add(30.0, |ui, r| {
+        let r = r.center(30.0, 30.0);
+        match &st.cover {
+            Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+            None => ui.picture(&IconRef::App(t.app.clone()), r),
+        }
+    });
+    f.gap(10.0);
+    let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+    let shown = w.clamp(60.0, 210.0);
+    f.add(shown, |ui, r| {
+        let full = ui.p.measure(&t.title, 13.0, 600);
+        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
+        let style = Ui::style(13.0, 600, c.text, Align::Left);
+        if full > r.w && st.cfg.look.marquee && st.look.animations {
+            ui.out.marquee = Some((title, t.title.clone(), style));
+        } else {
+            ui.p.text(&t.title, title, style);
+        }
+        if let Some(a) = artist {
+            ui.text(&t.artist, a, 11.5, 400, c.dim);
+        }
+    });
+    f.gap(14.0);
+    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+    f.gap(10.0);
+    use smooth_platform::media::Cmd;
+    let toggle = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    for (on, glyph, label, cmd) in [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, toggle.0, toggle.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)] {
+        if on {
+            f.add(30.0, |ui, r| {
+                ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(cmd));
+            });
+            f.gap(4.0);
+        }
+    }
+    f.gap(4.0);
+}
+
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
@@ -627,47 +694,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(18.0);
         }
-        Pill::Media => {
-            let Some(t) = &st.track else { return };
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
-                match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
-                }
-            });
-            f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((title, t.title.clone(), style));
-                } else {
-                    ui.p.text(&t.title, title, style);
-                }
-                if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
-                }
-            });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(10.0);
-            use smooth_platform::media::Cmd;
-            let toggle = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-            for (on, glyph, label, cmd) in [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, toggle.0, toggle.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)] {
-                if on {
-                    f.add(30.0, |ui, r| {
-                        ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(cmd));
-                    });
-                    f.gap(4.0);
-                }
-            }
-            f.gap(4.0);
-        }
+        Pill::Media => media(f, st),
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let left = t.left().as_secs_f32();
@@ -721,6 +748,13 @@ fn pill(f: &mut Flow, st: &State) {
                 let w = f.sh.measure(tr("Open"), 13.0, 600, None).0.ceil() + 28.0;
                 f.add(w, |ui, r| {
                     ui.button(r.center(w, 30.0), None, tr("Open"), Kind::Primary, Act::Reopen(true)).detail = n.title.clone();
+                });
+                f.gap(6.0);
+            }
+            if *to == To::Renew {
+                let w = f.sh.measure(tr("Restart it"), 13.0, 600, None).0.ceil() + 28.0;
+                f.add(w, |ui, r| {
+                    ui.button(r.center(w, 30.0), None, tr("Restart it"), Kind::Primary, Act::RenewDesktop).detail = n.title.clone();
                 });
                 f.gap(6.0);
             }

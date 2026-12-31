@@ -316,6 +316,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Player
         }
         "player-small" => What::Player,
+        "bar-clock-even" | "bar-clock-rows" | "bar-clock-time" => {
+            use smooth_core::config::ClockLook;
+            st.cfg.bar.clock_look = if name.ends_with("even") { ClockLook::Even } else if name.ends_with("rows") { ClockLook::Rows } else { ClockLook::Time };
+            What::Island(Island::Status)
+        }
+        "bar-clock" => What::Island(Island::Status),
+        "bar-music" => What::Island(Island::Music),
+        "settings-renew" => {
+            st.desk_old = true;
+            What::Settings(Page::General)
+        }
+        "pill-renew" => {
+            let n = os::notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: "One more step for the update".into(), body: "The desktop still runs the version before it.".into(), at: 0, face: None, link: None };
+            st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(60), to: To::Renew });
+            st.code = None;
+            What::Island(Island::Pill)
+        }
         "player-video" => {
             if let Some((p, _, tint)) = st.cover.take() {
                 let wide: Vec<u8> = (0..400 * 225).flat_map(|i| { let at = ((i / 400 * 96 / 225) * 96 + (i % 400) * 96 / 400) * 4; p.bgra[at..at + 4].to_vec() }).collect();
@@ -847,7 +864,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player bar-music bar-clock-rows settings-renew pill-renew player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

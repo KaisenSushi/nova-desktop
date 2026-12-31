@@ -275,6 +275,8 @@ pub enum Act {
     Corners(Option<u8>),
     CornersApply,
     PermanentLater,
+    /// Start the desktop again, with the new version.
+    RenewDesktop,
     /// Archives open in the built-in file manager, or in the program Windows has for them.
     /// Ends what runs in the background for nothing.
     Clean,
@@ -343,6 +345,8 @@ pub enum To {
     Thread(String),
     /// It asks whether the apps from last time are to be opened.
     Reopen,
+    /// The desktop is still that from before an update.
+    Renew,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -418,6 +422,9 @@ pub struct State {
     pub player_files: HashMap<String, String>,
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
+    /// The desktop still runs the version from before an update; it is being started again.
+    pub desk_old: bool,
+    pub desk_busy: bool,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
@@ -575,6 +582,8 @@ impl State {
             track: None,
             player_files: HashMap::new(),
             players: vec![],
+            desk_old: false,
+            desk_busy: false,
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
@@ -753,7 +762,7 @@ impl State {
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         // This question stays for a minute: what is new goes before it.
-        let asks = self.toast.as_ref().is_some_and(|t| t.to == To::Reopen);
+        let asks = self.toast.as_ref().is_some_and(|t| matches!(t.to, To::Reopen | To::Renew));
         let fresh = self.code.as_ref().is_some_and(|c| c.news(self.cfg.alerts.seconds) > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
@@ -791,15 +800,17 @@ impl State {
         }
     }
     fn anything(&self) -> Pill {
+        // The music has a block of its own.
+        let alone = self.cfg.bar.has(Island::Music);
         if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if !alone && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if !alone && self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle

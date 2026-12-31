@@ -896,6 +896,13 @@ impl App {
             Tick::Clean => {
                 let failed = !self.memory.failed.is_empty() && self.release.is_none();
                 util::thread("clean", move || crate::update::clean(failed));
+                self.st.desk_old = crate::renew::old();
+                if self.st.desk_old && !self.run.hands_off {
+                    self.say(tr("One more step for the update"), tr("The desktop still runs the version before it."));
+                    if let Some(t) = &mut self.st.toast {
+                        (t.to, t.until) = (To::Renew, Instant::now() + Duration::from_secs(30));
+                    }
+                }
             }
             Tick::Save => {
                 self.save();
@@ -1450,6 +1457,13 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::OtherWallpaper => self.wallpaper(),
+            Msg::Renewed(done) => {
+                (st.desk_busy, st.desk_old) = (false, !done);
+                self.dirty |= topic::VIEW;
+                if !done {
+                    self.say(tr("The desktop is busy"), tr("Finish copying and close its windows, then try again."));
+                }
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -2132,6 +2146,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
+            What::Player if self.st.cfg.bar.has(Island::Music) => Island::Music,
             What::Start | What::Clips | What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
@@ -2317,6 +2332,7 @@ impl App {
                 self.colour_drafts();
                 self.workspace_drafts();
                 self.st.autostart = crate::install::autostart();
+                self.st.desk_old = crate::renew::old();
             }
             _ => {}
         }

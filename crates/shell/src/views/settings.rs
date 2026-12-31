@@ -211,6 +211,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Status => tr("Clock and status"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Greeting"),
+        Island::Music => tr("Music"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
@@ -240,6 +241,10 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Restart"), tr("Save your work first"), tr("Restart now"), Act::Session(Session::Restart));
                 l.button(tr("Sign out"), tr("Save your work first"), tr("Sign out now"), Act::Session(Session::SignOut));
                 l.button(tr("Keep working"), "", tr("Later"), Act::PermanentLater);
+            }
+            if st.desk_old {
+                l.section(tr("One more step for the update"));
+                l.button(tr("The desktop still runs the version before it"), tr("Its icons are gone for a moment. Let copying finish first."), if st.desk_busy { tr("One moment") } else { tr("Restart it") }, Act::RenewDesktop);
             }
             l.section(tr("Basics"));
             if smooth_core::i18n::locales().len() > 1 {
@@ -400,20 +405,14 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("Start button"), "", picks!(cfg.bar.mark, bar.mark; tr("Windows logo") => Mark::Windows, tr("Nova logo") => Mark::Nova));
                 l.button(tr("Picture for the start button"), "", tr("Choose a picture"), Act::ChooseIcon(start));
             }
+            l.pick(
+                tr("Clock style"),
+                "",
+                picks!(cfg.bar.clock_look, bar.clock_look; tr("One line") => ClockLook::Line, tr("Even") => ClockLook::Even, tr("Two lines") => ClockLook::Rows, tr("Time only") => ClockLook::Time),
+            );
             if st.sound.mic.is_some() {
                 l.toggle(tr("Microphone button"), tr("Switches the microphone off and on for all apps"), cfg.bar.mic, |c| c.bar.mic ^= true);
             }
-            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && matches!(cfg.bar.shows, Shows::Music | Shows::Everything), |c| {
-                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Everything {
-                    c.bar.shows = Shows::Greeting;
-                } else if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
-                    c.bar.shows = Shows::Greeting;
-                    c.bar.remove(Island::Pill);
-                } else {
-                    c.bar.shows = Shows::Music;
-                    c.bar.show(Island::Pill);
-                }
-            });
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -444,7 +443,7 @@ fn rows(l: &mut List, p: Page) {
                 if !i.fixed() {
                     items.push((tr("Off"), place.is_none(), Rc::new(move |c: &mut Config| c.bar.remove(i))));
                 }
-                l.pick(island_name(i), "", &items);
+                l.pick(island_name(i), if i == Island::Music { tr("While something plays") } else { "" }, &items);
             }
             if cfg.bar.has(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -462,7 +461,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(
                     tr("Shows"),
                     "",
-                    picks!(cfg.bar.shows, bar.shows; tr("Greeting") => Shows::Greeting, tr("My text") => Shows::Text, tr("Music") => Shows::Music, tr("Timer") => Shows::Timer, tr("Event") => Shows::Event, tr("All") => Shows::Everything),
+                    picks!(cfg.bar.shows, bar.shows; tr("Greeting") => Shows::Greeting, tr("My text") => Shows::Text, tr("Timer") => Shows::Timer, tr("Event") => Shows::Event, tr("All") => Shows::Everything),
                 );
                 if cfg.bar.shows == Shows::Text {
                     l.field(tr("My text"), tr("A reminder, or anything else"), Field::Greeting, tr("Drink some water"));
