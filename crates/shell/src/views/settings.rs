@@ -403,8 +403,10 @@ fn rows(l: &mut List, p: Page) {
             if st.sound.mic.is_some() {
                 l.toggle(tr("Microphone button"), tr("Switches the microphone off and on for all apps"), cfg.bar.mic, |c| c.bar.mic ^= true);
             }
-            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && cfg.bar.shows == Shows::Music, |c| {
-                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
+            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && matches!(cfg.bar.shows, Shows::Music | Shows::Everything), |c| {
+                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Everything {
+                    c.bar.shows = Shows::Greeting;
+                } else if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
                     c.bar.shows = Shows::Greeting;
                     c.bar.remove(Island::Pill);
                 } else {

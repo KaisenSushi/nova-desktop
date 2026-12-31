@@ -569,6 +569,10 @@ pub fn left_by_hand() -> bool {
     let clicked = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| now(k) != 0).contains(&true);
     clicked || [VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(|k| now(k) < 0)
 }
+/// Was a button of the mouse pressed since this was asked last?
+pub fn clicked() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| unsafe { GetAsyncKeyState(k.0 as i32) } & 1 != 0).contains(&true)
+}
 pub fn held(k: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(k.0 as i32) < 0 }
 }

@@ -152,7 +152,7 @@ impl App {
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
                         self.grab = Grab::Island(i, grip, from);
-                        self.drag_island(n, i, x - grip);
+                        self.drag_island(n, i, x, grip);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -183,7 +183,7 @@ impl App {
                 let (i, grip, from) = (*i, *grip, *from);
                 // A click between two apps moves nothing.
                 if self.shown.held.is_some() || (x - from.0).hypot(y - from.1) > ISLAND_DRAG {
-                    self.drag_island(n, i, x - grip);
+                    self.drag_island(n, i, x, grip);
                 }
             }
             Grab::Window => {}
@@ -411,6 +411,10 @@ impl App {
 
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
+        // A click on our own glass is not one elsewhere; see `App::left`.
+        if !self.screens.iter().any(|s| s.input == wins::foreground()) {
+            win::clicked();
+        }
         if matches!(self.grab, Grab::Window) {
             // Any other button means "never mind".
             win::capture(None);
@@ -741,17 +745,19 @@ impl App {
     fn grip(&self, n: usize, i: Island, x: f32) -> f32 {
         self.screens[n].island(i).map_or(0.0, |r| x - r.cx())
     }
-    /// `x`: where its middle goes.
-    fn drag_island(&mut self, n: usize, i: Island, x: f32) {
+    /// `x`: the pointer. The middle of the island goes to `x - grip`.
+    fn drag_island(&mut self, n: usize, i: Island, x: f32, grip: f32) {
         // What only came up above the bar has no place on it.
         if !self.st.cfg.bar.has(i) {
             return;
         }
-        self.shown.held = Some((i, x));
+        self.shown.held = Some((i, x - grip));
         self.dirty |= topic::VIEW;
         let s = &self.screens[n];
-        let there = self.st.cfg.bar.blocks().map(|v| v.iter().filter(|o| **o != i).map(|o| s.island(*o).map(|r| (r.x, r.w))).collect());
-        let (block, at) = smooth_core::layout::drop_place(&there, s.ctx.w, x);
+        let there: [Vec<Option<(f32, f32)>>; 3] = self.st.cfg.bar.blocks().map(|v| v.iter().filter(|o| **o != i).map(|o| s.island(*o).map(|r| (r.x, r.w))).collect());
+        let (block, _) = smooth_core::layout::drop_place(&there, s.ctx.w, x - grip);
+        // By the pointer: the middle of a wide one held at its end never gets past a narrow one at the edge.
+        let at = there[block].iter().rposition(|o| o.is_some_and(|(l, w)| l + w / 2.0 < x)).map_or(0, |k| k + 1);
         if self.st.cfg.bar.place(i) != Some((block, at)) {
             self.set(|c| c.bar.put(i, block, at));
         }
@@ -1330,9 +1336,13 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    if matches!(self.panel(), Some(What::Start | What::Find | What::Home | What::Clips | What::Quick(_))) {
+                    if self.closes_when_left() {
                         self.close(false);
+                    } else {
+                        self.close_menu();
                     }
+                    // This window was chosen: what stays open must not take the keyboard back.
+                    self.opened.1 = 6;
                     wins::activate(h);
                 }
             }

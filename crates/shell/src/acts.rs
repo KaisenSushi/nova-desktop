@@ -102,7 +102,7 @@ impl App {
             }
             Act::Close => self.close(true),
 
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => self.app(&id, at.monitor, matches!(at.slot, Slot::Bar(_))),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             // Windows has its Run window among the apps.
             Act::Launch(id) if id == "Microsoft.Windows.Shell.RunDialog" && self.st.cfg.general.own_run => {
@@ -656,7 +656,8 @@ impl App {
         action(h);
     }
 
-    fn app(&mut self, id: &str, monitor: isize) {
+    /// `clicked`: on the bar of that monitor, not chosen with a key.
+    fn app(&mut self, id: &str, monitor: isize, clicked: bool) {
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
@@ -673,9 +674,9 @@ impl App {
         };
         let since = last.filter(|l| !l.1).map(|l| l.0);
         // The game itself, not its launcher, which is in front of it once it has minimised itself.
-        let mut full = w.iter().copied().filter(|h| wins::fullscreen(*h).is_some() || wins::fullscreen_hidden(*h));
+        let mut full = w.iter().copied().filter(|h| game && (wins::fullscreen(*h).is_some() || wins::fullscreen_hidden(*h)));
         if let (Some(h), None) = (full.next(), full.next()) {
-            if w.len() > 1 && (h != self.st.active || away) {
+            if w.len() > 1 && (h != self.st.active || away || since.is_some_and(|t| t < Duration::from_secs(3))) {
                 self.close(false);
                 self.brought = now(false);
                 self.poke(id, Poke::Hop(STEP));
@@ -684,7 +685,7 @@ impl App {
         }
         if w.len() == 1 && front.is_some() && !away {
             let live = wins::root_owner(wins::foreground()) == first;
-            match crate::app::again(since, tray::double_click_time(), game, wins::fullscreen(first) == Some(monitor), live) {
+            match crate::app::again(since, tray::double_click_time(), game, clicked && wins::fullscreen(first) == Some(monitor), live) {
                 crate::app::Again::Nothing => return,
                 crate::app::Again::Bring => {
                     self.close(false);

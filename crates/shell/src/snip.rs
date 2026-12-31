@@ -12,7 +12,7 @@ use windows_sys::{
     },
 };
 
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static ACTIVE: AtomicBool = AtomicBool::new(false);
 use crate::ui::{g, Ui};
 use smooth_compose::{Align, Bitmap, Painter};
 use smooth_core::{

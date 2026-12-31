@@ -661,9 +661,10 @@ fn pill(f: &mut Flow, st: &State) {
                     f.add(30.0, |ui, r| {
                         ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(cmd));
                     });
+                    f.gap(4.0);
                 }
             }
-            f.gap(8.0);
+            f.gap(4.0);
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };

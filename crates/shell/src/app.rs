@@ -275,7 +275,7 @@ pub struct App {
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
     /// When a panel or a menu was opened last, and how often it has taken the keyboard back since.
-    opened: (Instant, u8),
+    pub opened: (Instant, u8),
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
     active: bool,
@@ -1098,6 +1098,10 @@ impl App {
     pub fn is_game(&self, id: &str) -> bool {
         id.starts_with("steam://") || [Some(id), self.st.app(id).map(|a| a.target.as_str())].into_iter().flatten().any(|p| known_game(&self.st.cfg, &p.to_lowercase()))
     }
+    /// Does the window belong to the game `g`? Its launcher may go by another name.
+    fn its_window(&self, h: isize, g: &str) -> bool {
+        self.st.owner.get(&h).is_some_and(|o| o == g) || self.st.wins.iter().any(|w| w.hwnd == h && known_game(&self.st.cfg, &w.exe.to_lowercase()))
+    }
     pub fn expect_app(&mut self, id: Option<&str>) {
         let game = id.filter(|id| self.is_game(id)).map(str::to_string);
         let known = self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).collect();
@@ -1111,7 +1115,7 @@ impl App {
     }
     /// This is the window that was started, or one that wants to come forward and may not.
     fn pass_to(&mut self, h: isize) -> bool {
-        if self.passing.as_ref().and_then(|p| p.game.as_ref()).is_some_and(|g| self.st.owner.get(&h).is_none_or(|o| o != g)) {
+        if self.passing.as_ref().and_then(|p| p.game.as_ref()).is_some_and(|g| !self.its_window(h, g)) {
             return false;
         }
         let Some(p) = self.passing.take() else { return false };
@@ -1614,7 +1618,8 @@ impl App {
             return;
         }
         // A game that changes the resolution would get a new bar on top of it while it starts. It is put right afterwards.
-        if self.game || wins::fullscreen(wins::foreground()).is_some() {
+        let (now, filled) = (self.monitors(), wins::fullscreen(wins::foreground()));
+        if self.game || self.screens.iter().any(|s| filled == Some(s.m.id) && now.iter().any(|m| m.id == s.m.id && *m != s.m)) {
             self.after(Tick::Display, 2000);
             return;
         }
@@ -1874,7 +1879,7 @@ impl App {
             self.close(!self.soft);
         }
         if let Some(p) = &self.passing {
-            let its = |h: isize| p.game.as_ref().is_none_or(|g| self.st.owner.get(&h) == Some(g));
+            let its = |h: isize| p.game.as_ref().is_none_or(|g| self.its_window(h, g));
             if let Some(h) = self.st.wins.iter().find(|w| (!w.minimized || p.game.is_some()) && !p.known.contains(&w.hwnd) && its(w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);
             }
@@ -2154,7 +2159,7 @@ impl App {
         }
     }
     /// Does the open panel close when something else gets the keyboard?
-    fn closes_when_left(&self) -> bool {
+    pub fn closes_when_left(&self) -> bool {
         !self.soft && self.panel().is_some_and(|p| !in_the_middle(p) || *p == What::Find)
     }
     /// Windows does not always let us have the keyboard, over a game for example. Then it does not tell us either that somebody
@@ -2169,7 +2174,7 @@ impl App {
             self.held_keys.0 = true;
             return;
         }
-        if front == 0 || self.tray_menu.is_some() || self.tray_click.is_some() || wins::screenshot_in_progress() {
+        if front == 0 || self.tray_menu.is_some() || self.tray_click.is_some() || crate::snip::ACTIVE.load(Relaxed) || wins::screenshot_in_progress() {
             return;
         }
         let (x, y) = util::cursor();
@@ -2177,7 +2182,7 @@ impl App {
             let (x, y) = s.desktop_point(x, y);
             s.hit(&self.st, x, y).is_some()
         });
-        let clicked = win::left_by_hand() && !on_glass;
+        let clicked = win::clicked() && !on_glass;
         if clicked || self.held_keys.0 || front != self.before {
             return if self.closes_when_left() { self.close(false) } else { self.close_menu() };
         }
