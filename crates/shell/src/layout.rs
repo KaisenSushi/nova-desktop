@@ -70,8 +70,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, joined: bool) -> Vec<(Isl
     blocks(&items, ctx.w, GAP, MARGIN, between).into_iter().map(|p| (p.kind, rect(p.x, place(p.kind).0, p.w, place(p.kind).1))).collect()
 }
 
+pub const HELD: (usize, usize) = (usize::MAX, 0);
 /// The glass under what is in the blocks: one piece for everything that touches. Named by the block and the piece in it.
-/// `held` is on its way with the pointer and has a piece of its own.
+/// `held` is on its way with the pointer and has a piece of its own, `HELD`.
 pub fn plates(st: &State, places: &[(Island, Rect)], held: Option<Island>) -> Vec<((usize, usize), Rect)> {
     let mut out: Vec<((usize, usize), Rect)> = vec![];
     for (b, block) in st.cfg.bar.blocks().into_iter().enumerate() {
@@ -82,15 +83,17 @@ pub fn plates(st: &State, places: &[(Island, Rect)], held: Option<Island>) -> Ve
                 piece += 1;
                 continue;
             }
-            if held == Some(*i) && out.iter().any(|p| p.0 == (b, piece)) {
-                piece += 1;
+            if held == Some(*i) {
+                // The same name wherever it is, or it would trade its glass with its neighbours.
+                if out.iter().any(|p| p.0 == (b, piece)) {
+                    piece += 1;
+                }
+                out.push((HELD, *r));
+                continue;
             }
             match out.iter_mut().find(|p| p.0 == (b, piece)) {
                 Some((_, whole)) => whole.w = r.right() - whole.x,
                 None => out.push(((b, piece), *r)),
-            }
-            if held == Some(*i) {
-                piece += 1;
             }
         }
     }
@@ -236,6 +239,12 @@ mod tests {
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.right = vec![Island::Cpu, Island::Pill, Island::Memory, Island::Status];
         let v = islands(&st, &sh, &mut ctx, false);
+        // A block in the hand has the same glass wherever it is.
+        for (i, _) in v.iter().filter(|p| p.0 != Island::Pill) {
+            let held = plates(&st, &v, Some(*i));
+            assert_eq!(held.iter().filter(|p| p.0 == HELD).count(), 1);
+            assert!(held.iter().enumerate().all(|(n, p)| held[..n].iter().all(|q| q.0 != p.0)), "{held:?}");
+        }
         let p = plates(&st, &v, None);
         assert_eq!(p.iter().map(|p| p.0).collect::<Vec<_>>(), [(1, 0), (2, 0), (2, 1)]);
         assert_eq!(p[2].1, rect(of(&v, Island::Memory).x, of(&v, Island::Memory).y, w_of(&v, Island::Memory) + w_of(&v, Island::Status), 40.0));

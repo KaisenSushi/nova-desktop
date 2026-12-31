@@ -98,12 +98,13 @@ impl Body {
         let from = (((self.scroll - tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let to = (((self.scroll + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let kids = self.scroller.Children()?;
-        for i in from..=to {
-            if self.strips.contains_key(&i) && !again {
+        // The glide may still show strips it is leaving: a full repaint includes them.
+        for i in (from - 2).max(0)..=(to + 2).min(last) {
+            let fresh = !self.strips.contains_key(&i);
+            if fresh && !(from..=to).contains(&i) || !fresh && !again {
                 continue;
             }
             let (y, h) = strip(i, self.total, k);
-            let fresh = !self.strips.contains_key(&i);
             if fresh {
                 self.strips.insert(i, cx.gfx.layer()?);
             }
@@ -128,7 +129,7 @@ impl Body {
         self.strips.retain(|i, l| {
             // The glide lags behind a key held down: what it still shows has to stay.
             // After a full repaint a strip that was not part of it would show old pixels.
-            let slack = if again { 0 } else { 4 };
+            let slack = if again { 2 } else { 4 };
             let keep = (from - slack..=to + slack).contains(i);
             if !keep {
                 let _ = kids.Remove(&l.visual);
@@ -946,6 +947,15 @@ impl Surface {
         }
         for v in [&self.page.root, &self.page.above] {
             fade(v, Some(0.0), 1.0, time, Duration::ZERO)?;
+        }
+        if sized && self.what == What::Island(Island::Apps) {
+            // Nothing clips the icons: they grow with the glass, from the left edge `pin_left` ties them to.
+            let (ay, now) = (self.glass.anchor().1, self.glass.shape(Instant::now()).rect.w);
+            let on = cx.motion.retreat();
+            self.page.above.SetCenterPoint(Vector3 { X: 0.0, Y: p.h * ay, Z: 0.0 })?;
+            scale(&self.page.above, Some(now / p.w.max(1.0)), 1.0, on, Duration::ZERO)?;
+            was.above.SetCenterPoint(Vector3 { X: 0.0, Y: was.size.h * ay, Z: 0.0 })?;
+            scale(&was.above, None, p.w / was.size.w.max(1.0), on, Duration::ZERO)?;
         }
         was.leave(time)?;
         self.old.push((was, Instant::now() + time));

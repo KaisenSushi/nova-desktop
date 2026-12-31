@@ -50,8 +50,9 @@ pub fn greets_with(st: &State, what: Shows) -> bool {
     st.cfg.bar.has(Island::Pill) && (st.cfg.bar.shows == what || st.cfg.bar.shows == Shows::Everything)
 }
 /// With the greeting on the bar there are two ways here, and each has its own part: the clock the calendar, the greeting all else.
+/// Only where the greeting always opens Home: a song or an event opens something else, and then the clock has to open all of it.
 pub fn split(st: &State) -> bool {
-    st.cfg.home.calendar && st.cfg.bar.has(Island::Pill) && st.pill() != Pill::Nothing
+    st.cfg.home.calendar && st.cfg.bar.shows != Shows::Everything && st.greeting() == Pill::Idle
 }
 /// Is there anything but the calendar?
 pub fn bare(st: &State) -> bool {

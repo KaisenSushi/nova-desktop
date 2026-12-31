@@ -394,7 +394,10 @@ impl Overlay {
         let mut old = std::mem::take(&mut self.plates);
         // The block of the apps becomes the strip. The others go into it: glass on glass would be darker there.
         let apps = st.cfg.bar.place(Island::Apps).map_or(1, |p| p.0);
-        let main = want.iter().position(|w| w.0 .0 == apps).unwrap_or(0);
+        let main = want.iter().position(|w| w.0 .0 == apps).or_else(|| want.iter().position(|w| w.0 == layout::HELD)).unwrap_or(0);
+        let names: Vec<_> = want.iter().map(|w| w.0).collect();
+        // The piece a block is put down on is under it at once: its own glass goes.
+        let down = old.iter().any(|p| p.name == layout::HELD) && !names.contains(&layout::HELD);
         for (n, (name, r)) in want.into_iter().enumerate() {
             let (joined, veiled) = (self.joined, self.joined && n != main);
             let r = if joined {
@@ -406,17 +409,19 @@ impl Overlay {
                 r
             };
             let shape = Shape { rect: px(r, k), radius: f32::from(st.cfg.bar.corners) * k };
-            let plate = match old.iter().position(|p| p.name == name) {
+            // Picked up or put down, a block keeps the glass it had to itself.
+            let kept = old.iter().position(|p| p.name == name).or_else(|| old.iter().position(|p| (name == layout::HELD || p.name == layout::HELD) && !names.contains(&p.name)));
+            let plate = match kept {
                 Some(at) => {
                     let mut p = old.remove(at);
                     // Closing the gaps it must not swing back: the wallpaper would flash up between the pieces.
                     // Neither does it when it gets narrower, and it moves as what lies on it does.
-                    let spring = if p.joined && !joined { motion.panel() } else { motion.retreat() }.filter(|_| !at_once && carried != Some(r));
+                    let spring = if p.joined && !joined { motion.panel() } else { motion.retreat() }.filter(|_| !at_once && carried != Some(r) && !(down && r.w > p.rect.w));
                     p.glass.move_to(shape, spring)?;
                     p.glass.veil(veiled, if at_once { Duration::ZERO } else if veiled { motion.content_in() * 2 } else { motion.content_in() })?;
                     p.glass.retint(&pal, motion.content_in())?;
                     p.glass.calm(clear, motion.content_in(), Duration::ZERO)?;
-                    (p.rect, p.joined) = (r, joined);
+                    (p.name, p.rect, p.joined) = (name, r, joined);
                     p
                 }
                 None => {
@@ -430,6 +435,9 @@ impl Overlay {
                     self.bars.Children()?.InsertAtBottom(&carrier.visual)?;
                     if first || !here {
                         carrier.stow()?;
+                        glass.show()?;
+                    } else if carried.is_some() {
+                        // Cut off from a piece that was there: nothing may stand without glass meanwhile.
                         glass.show()?;
                     } else {
                         glass.pop_in(shape.rect.center_point(), motion.popover())?;

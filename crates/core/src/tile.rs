@@ -78,8 +78,8 @@ impl Tile {
             // A white sign on a colour becomes that colour on black; others stay as they are.
             let c = match plate {
                 Some(p) if dye => p.mix(Color::WHITE, 0.12),
-                // Black on something light. On a dark plate it is only the soft edge of a light sign.
-                Some(p) if light(s) < 0.25 && light(p) >= 0.25 => Color::WHITE,
+                // Black on something light. On a dark plate it is only the soft edge of a light sign, unless nothing there is lighter than the plate.
+                Some(p) if light(s) < 0.25 && (light(p) >= 0.25 || (spread(s) < 0.18 && high < light(p) + 0.1 && light(p) - light(s) > 0.12)) => Color::WHITE,
                 _ => s,
             };
             return Color { a: much, ..c };
@@ -233,9 +233,17 @@ impl Picture<'_> {
                     continue;
                 }
                 all += 1;
-                let c = self.pixel(x, y);
+                let (c, p) = (self.pixel(x, y), t.mix(u, (at.1 - b.1) / (b.3 - b.1)));
                 let flat = far(c, self.pixel(x + 1, y)) < 0.06 && far(c, self.pixel(x, y + 1)) < 0.06;
-                own += usize::from(flat && c.a > 0.9 && spread(c) >= 0.18 && far(c, t.mix(u, (at.1 - b.1) / (b.3 - b.1))) > 0.2);
+                // The soft edge of a white or black sign lies between the plate and that; any other colour is its own.
+                let apart = |e: Color| {
+                    let d = (e.r - p.r, e.g - p.g, e.b - p.b);
+                    let long = (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).max(1e-6);
+                    let k = (((c.r - p.r) * d.0 + (c.g - p.g) * d.1 + (c.b - p.b) * d.2) / long).clamp(0.0, 1.0);
+                    far(c, p.mix(e, k)) > 0.2
+                };
+                let real = flat || (apart(Color::WHITE) && apart(Color::BLACK));
+                own += usize::from(real && c.a > 0.9 && spread(c) >= 0.18 && far(c, p) > 0.2);
             }
         }
         own * 50 > all
@@ -383,6 +391,8 @@ mod tests {
             assert!(most(&p, n, 2) < 70, "{n}: white lines along a black sign");
             let p = dark(n, |x, y| Some(if square(x, y) { [255; 3] } else { [204, 0, 0] }));
             assert!(most(&p, n, 2) > 190 && most(&p, n, 0) < 60, "{n}: a deep red stays");
+            let p = dark(n, |x, y| Some(if [0.1, 0.2, 0.3].iter().any(|r| (off(x, y) - r).abs() < 0.0175) { [255, 205, 0] } else { [0, 100, 220] }));
+            assert!(most(&p, n, 2) > 150, "{n}: thin yellow lines stay");
         }
     }
     #[test]
@@ -390,6 +400,8 @@ mod tests {
         for n in [32, 40, 48, 64] {
             let p = dark(n, |x, y| Some(if off(x, y) < 0.25 { [245, 130, 20] } else { [34; 3] }));
             assert!(most(&p, n, 0) < 60 && most(&p, n, 2) > 230, "{n}");
+            let p = dark(n, |x, y| Some(if square(x, y) { [0; 3] } else { [120, 0, 0] }));
+            assert!(spot(&p, n, 0.5, 0.5)[2] > 200, "{n}: a black sign on dark red");
         }
     }
 }

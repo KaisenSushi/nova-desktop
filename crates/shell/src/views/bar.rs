@@ -145,7 +145,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Volume if st.greeting() == Pill::Media => (tr("Music").into(), Act::Toggle(What::Player)),
             // The calendar is what the clock opens, and then there is nothing left to open here.
             Pill::Idle => (words(st), if super::home::split(st) && super::home::bare(st) { Act::None } else { Act::Toggle(What::Home) }),
-            Pill::Next(..) if super::home::split(st) => (tr("Calendar").to_string(), Act::Toggle(What::Day)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player))),

@@ -632,8 +632,9 @@ impl App {
             Grab::Settings(dx, dy) => self.settings_to(n, dx, dy),
             _ => {}
         }
-        // What was pressed may have taken the bar off this screen.
+        // What was pressed may have taken the bar off this screen, or changed the size of everything.
         if let Some(n) = self.screens.iter().position(|s| s.m.id == monitor) {
+            let (x, y) = self.screens[n].desktop_point(sx, sy);
             self.point(n, Some((x, y)));
         }
     }
