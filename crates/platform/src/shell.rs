@@ -62,6 +62,10 @@ pub fn hide_minimised() {
 }
 /// What maximised windows may cover of the monitor this lies on. Waits for the other programs to hear of it.
 pub fn work_area(r: RECT) {
+    // Every program hears about it, so only when there is news.
+    if crate::taskbar::work_area(crate::util::monitor_at((r.left + r.right) / 2, (r.top + r.bottom) / 2)) == Some((r.left, r.top, r.right, r.bottom)) {
+        return;
+    }
     let mut now = r;
     let _ = unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut now as *mut _ as _), SPIF_SENDCHANGE) };
 }

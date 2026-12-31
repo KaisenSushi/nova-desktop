@@ -435,6 +435,15 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.pick(island_name(i), "", &items);
             }
+            l.toggle(tr("Music"), tr("What is playing, with its buttons, while something plays"), cfg.bar.has(Island::Pill) && cfg.bar.shows == Shows::Music, |c| {
+                if c.bar.has(Island::Pill) && c.bar.shows == Shows::Music {
+                    c.bar.shows = Shows::Greeting;
+                    c.bar.remove(Island::Pill);
+                } else {
+                    c.bar.shows = Shows::Music;
+                    c.bar.show(Island::Pill);
+                }
+            });
             if cfg.bar.has(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }

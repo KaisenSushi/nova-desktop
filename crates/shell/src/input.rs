@@ -40,7 +40,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
-    Island(Island),
+    /// Where on it the pointer is, from its middle, and where it was pressed.
+    Island(Island, f32, (f32, f32)),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -145,13 +146,13 @@ impl App {
                         self.drag_app(n, x);
                     }
                     (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
-                        let i = *i;
-                        let place = *place;
+                        let (i, place, from) = (*i, *place, (*px, *py));
+                        let grip = self.grip(n, i, from.0);
                         self.hide_tip();
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
-                        self.grab = Grab::Island(i);
-                        self.drag_island(n, i, x);
+                        self.grab = Grab::Island(i, grip, from);
+                        self.drag_island(n, i, x - grip);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -178,9 +179,12 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
-            Grab::Island(i) => {
-                let i = *i;
-                self.drag_island(n, i, x);
+            Grab::Island(i, grip, from) => {
+                let (i, grip, from) = (*i, *grip, *from);
+                // A click between two apps moves nothing.
+                if self.shown.held.is_some() || (x - from.0).hypot(y - from.1) > ISLAND_DRAG {
+                    self.drag_island(n, i, x - grip);
+                }
             }
             Grab::Window => {}
         }
@@ -201,7 +205,9 @@ impl App {
             let (x, y) = s.point(x - s.m.x, y - s.m.y);
             s.hit(&self.st, x, y).is_some()
         };
-        let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
+        // Over the bar it came from it goes back. The bar of another screen only means that screen.
+        let from = util::monitor_at(c.home.cx() as i32, c.home.cy() as i32);
+        let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(|s| s.m.id == from && glass(s));
         c.to = if back { None } else { wins::landing(c.win, x, y) };
         self.shown.cargo = Some(c);
         if self.dirty == 0 {
@@ -213,6 +219,18 @@ impl App {
                 }
             }
         }
+    }
+    /// The settings were let go over another screen: they go on there.
+    fn settings_to(&mut self, n: usize, dx: f32, dy: f32) {
+        let to = util::monitor_at(self.last.0, self.last.1);
+        let Some(k) = self.screens.iter().position(|s| s.m.id == to).filter(|k| *k != n) else { return };
+        let (x, y) = self.screens[k].desktop_point(self.last.0, self.last.1);
+        let Some(p) = self.shown.panel.as_mut().filter(|p| matches!(p.what, What::Settings(_))) else { return };
+        p.monitor = to;
+        self.shown.settings_pos = Some((x - dx, y - dy));
+        self.st.monitor = to;
+        self.dirty |= topic::VIEW | topic::POSITION;
+        self.keep_open(self.screens[k].input);
     }
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
@@ -426,7 +444,7 @@ impl App {
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if slot == Slot::Bar(Island::Apps) && button == Button::Left && self.is_island(n, slot) && self.shown.panel.is_none() {
                 win::capture(Some(h));
-                self.grab = Grab::Island(Island::Apps);
+                self.grab = Grab::Island(Island::Apps, self.grip(n, Island::Apps, x), (x, y));
                 return;
             }
             // On an empty part of the bar the right button still means the bar's menu.
@@ -579,6 +597,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Settings(dx, dy) => self.settings_to(n, dx, dy),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -718,6 +737,11 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
+    /// How far from the middle of an island `x` is: it is held there, and does not jump to the pointer.
+    fn grip(&self, n: usize, i: Island, x: f32) -> f32 {
+        self.screens[n].island(i).map_or(0.0, |r| x - r.cx())
+    }
+    /// `x`: where its middle goes.
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         // What only came up above the bar has no place on it.
         if !self.st.cfg.bar.has(i) {
@@ -1306,6 +1330,9 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
+                    if matches!(self.panel(), Some(What::Start | What::Find | What::Home | What::Clips | What::Quick(_))) {
+                        self.close(false);
+                    }
                     wins::activate(h);
                 }
             }

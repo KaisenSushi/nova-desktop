@@ -61,6 +61,9 @@ pub enum Cmd {
     /// Title or cover changed.
     Song,
     Toggle,
+    Play,
+    Pause,
+    Stop,
     Next,
     Prev,
     Seek(f64),
@@ -227,7 +230,16 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("media", move || {
-        let Ok(m) = Manager::RequestAsync().and_then(|a| a.join()) else { return };
+        // Right after signing in Windows may not be ready for this yet.
+        let manager = (0..30).find_map(|n| {
+            if n > 0 {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            Manager::RequestAsync().and_then(|a| a.join()).ok()
+        });
+        let Some(m) = manager else { return };
+        // What was pressed meanwhile is long over.
+        while rx.try_recv().is_ok() {}
         let send = own.clone();
         let _ = m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
             let _ = send.send(Cmd::Sessions);
@@ -288,6 +300,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let s = &w.session;
                 let _ = match cmd {
                     Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
+                    Cmd::Play => s.TryPlayAsync().map(|_| ()),
+                    Cmd::Pause => s.TryPauseAsync().map(|_| ()),
+                    Cmd::Stop => s.TryStopAsync().map(|_| ()),
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),

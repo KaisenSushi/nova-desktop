@@ -190,6 +190,15 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// The app whose folder a program is in. Steam only tells us where a game is, not which program it starts.
+pub fn match_folder<'a>(exe: &str, mut places: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let exe = exe.to_lowercase();
+    places.position(|p| {
+        let p = p.trim_end_matches('\\').to_lowercase();
+        !p.is_empty() && exe.strip_prefix(&p).is_some_and(|rest| rest.starts_with('\\'))
+    })
+}
+
 /// When nothing else tells whose a window is: the app that is called like its program. Some shortcuts start another program,
 /// which then starts the real one from somewhere else.
 pub fn match_name<'a>(exe: &str, names: impl Iterator<Item = &'a str>) -> Option<usize> {
@@ -203,6 +212,16 @@ pub fn match_name<'a>(exe: &str, names: impl Iterator<Item = &'a str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_game_is_known_by_its_folder() {
+        let places = ["", r"C:\Steam\steamapps\common\Game", r"C:\Steam\steamapps\common\Game 2\"];
+        let at = |exe| match_folder(exe, places.into_iter());
+        assert_eq!(at(r"c:\steam\steamapps\common\game\bin\x.exe"), Some(1));
+        assert_eq!(at(r"C:\Steam\steamapps\common\Game 2\x.exe"), Some(2));
+        assert_eq!(at(r"C:\Steam\steamapps\common\Game 3\x.exe"), None);
+        assert_eq!(at(""), None);
+    }
+
     #[test]
     fn a_group_is_one_button_and_moves_as_one() {
         let t = |id: &str, w: &[isize]| Task { id: id.into(), windows: w.to_vec(), pinned: true };

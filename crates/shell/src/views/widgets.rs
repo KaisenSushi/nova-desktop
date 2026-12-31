@@ -378,9 +378,6 @@ fn screen(ui: &mut Ui, mut a: Rect) {
 
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
-    if !(st.cfg.home.media || super::home::greets_with(st, smooth_core::config::Shows::Music)) || st.players.is_empty() {
-        return None;
-    }
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
     let mut matches = st.players.iter().filter(|p| smooth_core::tasks::media_owner(&p.app, windows.clone()) == Some(id));
     let p = matches.next()?;
@@ -546,7 +543,6 @@ mod tests {
 
     fn example() -> State {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        st.cfg.home.media = true;
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
@@ -581,14 +577,11 @@ mod tests {
     }
 
     #[test]
-    fn preview_has_no_controls_for_ambiguous_disabled_or_read_only_sessions() {
+    fn preview_has_no_controls_for_ambiguous_or_read_only_sessions() {
         let mut st = example();
         st.players[0].app = "Player.exe".into();
         assert!(preview_player(&st, "Player").is_none());
         st.players.pop();
-        st.cfg.home.media = false;
-        assert!(preview_player(&st, "Player").is_none());
-        st.cfg.home.media = true;
         st.players[0].can_play_pause = false;
         assert!(preview_player(&st, "Player").is_none());
         st.players[0].can_next = true;
@@ -655,9 +648,9 @@ mod tests {
         let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
-        st.cfg.home.media = false;
+        let players = std::mem::take(&mut st.players);
         assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
-        st.cfg.home.media = true;
+        st.players = players;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
     }

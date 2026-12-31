@@ -4,6 +4,15 @@
   what is rarely changed is under View, More options. New fence is under New.
 - Submenus no longer have a white edge, and open out of the row they belong to.
 - The highlighted row of a menu is always highlighted as a whole.
+- The music and volume buttons of a keyboard work in permanent mode, also in games and with the volume pop-up off.
+- Pointing at an app that plays music shows previous, play and next under its preview. The bar can show the music with the same buttons
+  (Settings, Bar, Music).
+- Games: another click while a game starts no longer starts it twice or puts it away, its icon belongs to its window, and the bar stays
+  out of the way while it takes the screen.
+- Start closes when you go on with something else, also where Windows does not say so.
+- A click between two apps no longer moves the bar.
+- Settings can be dragged to another screen, and a window from its preview dropped on the bar there.
+- Tray icons are sharp at every scaling.
 
 ## 0.3.0
 

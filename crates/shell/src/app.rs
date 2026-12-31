@@ -60,6 +60,8 @@ pub enum Tick {
     DragActivate,
     /// Nothing has come of what was started.
     Passing,
+    /// Is what was opened still being used?
+    Left,
     /// Put what was chosen where the user was writing.
     Paste,
     /// The picture of a screenshot reaches the pill.
@@ -135,6 +137,55 @@ struct Passing {
     before: isize,
     /// The windows that were open then.
     known: Vec<isize>,
+    /// The game that was started. It may take long, and only its own windows count.
+    game: Option<String>,
+}
+
+/// The app that a click brought last, and whether it was started and has no window yet.
+pub struct Brought {
+    pub id: String,
+    pub at: Instant,
+    pub waits: bool,
+}
+
+/// What a click on the icon of the window in front does.
+#[derive(Debug, PartialEq)]
+pub enum Again {
+    Nothing,
+    Bring,
+    PutAway,
+}
+/// `since`: when a click brought it last. `covers`: it fills the screen of the bar that was clicked, so nobody meant to click there.
+pub fn again(since: Option<Duration>, double: Duration, game: bool, covers: bool, live: bool) -> Again {
+    match since {
+        Some(t) if t < double => Again::Nothing,
+        Some(t) if game && t < Duration::from_secs(3) => Again::Bring,
+        _ if covers || !live => Again::Bring,
+        _ => Again::PutAway,
+    }
+}
+
+/// What the keyboard's own buttons for music and volume ask for, by the numbers of Windows.
+#[derive(Debug, PartialEq)]
+enum Pressed {
+    Media(media::Cmd),
+    Volume(i32),
+    Mute,
+}
+fn pressed(command: u32) -> Option<Pressed> {
+    use media::Cmd;
+    Some(match command {
+        8 => Pressed::Mute,
+        9 => Pressed::Volume(-2),
+        10 => Pressed::Volume(2),
+        11 => Pressed::Media(Cmd::Next),
+        12 => Pressed::Media(Cmd::Prev),
+        13 => Pressed::Media(Cmd::Stop),
+        14 => Pressed::Media(Cmd::Toggle),
+        46 => Pressed::Media(Cmd::Play),
+        47 => Pressed::Media(Cmd::Pause),
+        _ => return None,
+    })
 }
 
 pub struct Services {
@@ -249,6 +300,9 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
+    pub brought: Option<Brought>,
+    /// Whether what is open has had the keyboard, and how often it was asked for again.
+    held_keys: (bool, u32),
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -376,6 +430,8 @@ impl App {
             opened: (Instant::now(), 0),
             before: 0,
             passing: None,
+            brought: None,
+            held_keys: (false, 0),
             active: false,
             tray_menu: None,
             covered: vec![],
@@ -719,6 +775,7 @@ impl App {
                     }
                 }
             }
+            Tick::Left => self.left(),
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
@@ -900,7 +957,7 @@ impl App {
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // A program that is just starting puts its window in front by itself. Nobody chose to leave what was opened a
                 // moment ago, so it stays. Some programs try more than once.
-                if !on && !self.soft && !self.run.hands_off && (here(&self.shown.panel) || here(&self.shown.menu)) && self.opened.0.elapsed() < STAYS && self.opened.1 < 6 && !win::left_by_hand() {
+                if !on && !self.soft && !self.run.hands_off && (here(&self.shown.panel) || here(&self.shown.menu)) && self.opened.0.elapsed() < STAYS && self.opened.1 < 6 && wins::fullscreen(wins::foreground()).is_none() && !win::left_by_hand() {
                     self.opened.1 += 1;
                     win::focus(h);
                     return;
@@ -997,6 +1054,19 @@ impl App {
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         const FLASH: u32 = 0x8006;
+        const APPCOMMAND: u32 = 12;
+        if code == APPCOMMAND {
+            // Beside Explorer that one answers. Without it nobody else does.
+            if shell::active() && !self.run.trial {
+                let _ = match pressed((h >> 16 & 0xFFF) as u32) {
+                    Some(Pressed::Media(c)) => self.to.media.send(c).is_ok(),
+                    Some(Pressed::Volume(by)) => self.to.audio.send(audio::Cmd::Step(by)).is_ok(),
+                    Some(Pressed::Mute) => self.to.audio.send(audio::Cmd::ToggleMute).is_ok(),
+                    None => false,
+                };
+            }
+            return;
+        }
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -1011,7 +1081,8 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
-            for s in &self.screens {
+            let filled = wins::fullscreen(wins::foreground());
+            for s in self.screens.iter().filter(|s| filled != Some(s.m.id)) {
                 // A tray app's own popup must be free to appear over Quick settings.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
                     s.raise();
@@ -1022,16 +1093,27 @@ impl App {
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
+        self.expect_app(None);
+    }
+    pub fn is_game(&self, id: &str) -> bool {
+        id.starts_with("steam://") || [Some(id), self.st.app(id).map(|a| a.target.as_str())].into_iter().flatten().any(|p| known_game(&self.st.cfg, &p.to_lowercase()))
+    }
+    pub fn expect_app(&mut self, id: Option<&str>) {
+        let game = id.filter(|id| self.is_game(id)).map(str::to_string);
         let known = self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).collect();
         let holder = wins::foreground();
-        self.passing = Some(Passing { holder, before: self.before, known });
+        let long = game.is_some();
+        self.passing = Some(Passing { holder, before: self.before, known, game });
         // Started from the bar, the keyboard is with another program, where somebody may go on typing.
         let ours = self.screens.iter().any(|s| s.input == holder);
-        self.later(Tick::Passing, if ours { 15_000 } else { 5000 });
+        self.later(Tick::Passing, if long { 60_000 } else if ours { 15_000 } else { 5000 });
         wins::let_forward();
     }
     /// This is the window that was started, or one that wants to come forward and may not.
     fn pass_to(&mut self, h: isize) -> bool {
+        if self.passing.as_ref().and_then(|p| p.game.as_ref()).is_some_and(|g| self.st.owner.get(&h).is_none_or(|o| o != g)) {
+            return false;
+        }
         let Some(p) = self.passing.take() else { return false };
         self.cancel(Tick::Passing);
         // Somebody else has the keyboard by now, most likely the right one.
@@ -1531,6 +1613,11 @@ impl App {
             }
             return;
         }
+        // A game that changes the resolution would get a new bar on top of it while it starts. It is put right afterwards.
+        if self.game || wins::fullscreen(wins::foreground()).is_some() {
+            self.after(Tick::Display, 2000);
+            return;
+        }
         self.start_over();
     }
     pub fn start_over(&mut self) {
@@ -1714,7 +1801,8 @@ impl App {
         for w in &list {
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let named = || smooth_core::tasks::match_name(&w.exe, st.apps.iter().map(|a| a.name.as_str()));
-            let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).or_else(named).map(|i| st.apps[i].id.clone());
+            let steam = || smooth_core::tasks::match_folder(&w.exe, st.apps.iter().map(|a| if a.id.starts_with("steam://") { a.place.as_str() } else { "" })).filter(|_| !pinned(&w.exe));
+            let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).or_else(named).or_else(steam).map(|i| st.apps[i].id.clone());
             // Our file manager shows as Explorer, for it is opened by it.
             let own_part = || {
                 let ours = pinned(crate::parts::ID) || !crate::parts::explorer_there(&st.apps);
@@ -1772,6 +1860,11 @@ impl App {
         if self.unsaved.learned {
             self.after(Tick::Save, 400);
         }
+        if let Some(b) = &mut self.brought {
+            if b.waits && self.st.tasks.iter().any(|t| t.id == b.id && !t.windows.is_empty()) {
+                (b.at, b.waits) = (Instant::now(), false);
+            }
+        }
         self.to_their_places();
         self.after(Tick::Snapshot, 5000);
         self.tune();
@@ -1781,7 +1874,8 @@ impl App {
             self.close(!self.soft);
         }
         if let Some(p) = &self.passing {
-            if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
+            let its = |h: isize| p.game.as_ref().is_none_or(|g| self.st.owner.get(&h) == Some(g));
+            if let Some(h) = self.st.wins.iter().find(|w| (!w.minimized || p.game.is_some()) && !p.known.contains(&w.hwnd) && its(w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);
             }
         }
@@ -2059,8 +2153,46 @@ impl App {
             }
         }
     }
+    /// Does the open panel close when something else gets the keyboard?
+    fn closes_when_left(&self) -> bool {
+        !self.soft && self.panel().is_some_and(|p| !in_the_middle(p) || *p == What::Find)
+    }
+    /// Windows does not always let us have the keyboard, over a game for example. Then it does not tell us either that somebody
+    /// has gone on with something else, so we look ourselves for as long as something is open.
+    fn left(&mut self) {
+        if self.run.hands_off || self.shown.menu.is_none() && !self.closes_when_left() {
+            return;
+        }
+        self.later(Tick::Left, 200);
+        let front = wins::foreground();
+        if self.screens.iter().any(|s| s.input == front) {
+            self.held_keys.0 = true;
+            return;
+        }
+        if front == 0 || self.tray_menu.is_some() || self.tray_click.is_some() || wins::screenshot_in_progress() {
+            return;
+        }
+        let (x, y) = util::cursor();
+        let on_glass = self.screens.iter().any(|s| {
+            let (x, y) = s.desktop_point(x, y);
+            s.hit(&self.st, x, y).is_some()
+        });
+        let clicked = win::left_by_hand() && !on_glass;
+        if clicked || self.held_keys.0 || front != self.before {
+            return if self.closes_when_left() { self.close(false) } else { self.close_menu() };
+        }
+        if self.held_keys.1 < 3 {
+            self.held_keys.1 += 1;
+            let at = self.shown.menu.as_ref().or(self.shown.panel.as_ref()).map(|p| p.monitor);
+            if let Some(h) = at.and_then(|m| self.screen(m)).map(|s| s.input) {
+                win::focus(h);
+            }
+        }
+    }
     fn just_opened(&mut self) {
         self.opened = (Instant::now(), 0);
+        self.held_keys = (false, 0);
+        self.later(Tick::Left, 200);
         // Forget the click that opened it.
         win::left_by_hand();
     }
@@ -2739,6 +2871,24 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hurried_click_never_puts_a_game_away() {
+        let (ms, double) = (Duration::from_millis, Duration::from_millis(500));
+        assert_eq!(again(Some(ms(200)), double, false, false, true), Again::Nothing);
+        assert_eq!(again(Some(ms(1500)), double, true, false, true), Again::Bring);
+        assert_eq!(again(Some(ms(1500)), double, false, false, true), Again::PutAway);
+        assert_eq!(again(Some(ms(9000)), double, true, false, true), Again::PutAway);
+        assert_eq!(again(None, double, true, true, true), Again::Bring, "it covers the bar that was clicked");
+        assert_eq!(again(None, double, false, false, false), Again::Bring, "something else has the keyboard");
+    }
+
+    #[test]
+    fn the_music_keys_of_a_keyboard_are_understood() {
+        assert_eq!([11, 12, 13, 14, 46, 47].map(|c| pressed(c).unwrap()), [media::Cmd::Next, media::Cmd::Prev, media::Cmd::Stop, media::Cmd::Toggle, media::Cmd::Play, media::Cmd::Pause].map(Pressed::Media));
+        assert_eq!([8, 9, 10].map(|c| pressed(c).unwrap()), [Pressed::Mute, Pressed::Volume(-2), Pressed::Volume(2)]);
+        assert_eq!(pressed(1), None, "back in a browser is not ours");
+    }
 
     #[test]
     fn a_player_goes_with_its_window() {

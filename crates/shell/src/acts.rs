@@ -660,9 +660,42 @@ impl App {
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
+        let game = self.is_game(id);
+        let last = self.brought.as_ref().filter(|b| b.id == id).map(|b| (b.at.elapsed(), b.waits));
+        let now = |waits| Some(crate::app::Brought { id: id.to_string(), at: Instant::now(), waits });
         let Some(first) = w.first().copied() else {
+            // Another click while it is still coming would start it twice.
+            if last.is_some_and(|(t, waits)| waits && t < Duration::from_millis(if game { 15_000 } else { 1500 })) {
+                return self.poke(id, Poke::Hop(crate::surface::LEAP));
+            }
+            self.brought = now(true);
             return self.launch(id.to_string(), false);
         };
+        let since = last.filter(|l| !l.1).map(|l| l.0);
+        // The game itself, not its launcher, which is in front of it once it has minimised itself.
+        let mut full = w.iter().copied().filter(|h| wins::fullscreen(*h).is_some() || wins::fullscreen_hidden(*h));
+        if let (Some(h), None) = (full.next(), full.next()) {
+            if w.len() > 1 && (h != self.st.active || away) {
+                self.close(false);
+                self.brought = now(false);
+                self.poke(id, Poke::Hop(STEP));
+                return wins::activate(h);
+            }
+        }
+        if w.len() == 1 && front.is_some() && !away {
+            let live = wins::root_owner(wins::foreground()) == first;
+            match crate::app::again(since, tray::double_click_time(), game, wins::fullscreen(first) == Some(monitor), live) {
+                crate::app::Again::Nothing => return,
+                crate::app::Again::Bring => {
+                    self.close(false);
+                    return wins::activate(first);
+                }
+                crate::app::Again::PutAway => {}
+            }
+        } else if w.len() == 1 && since.is_some_and(|t| t < tray::double_click_time()) {
+            // The second half of a double click: it is on its way.
+            return;
+        }
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
                 self.close(false);
@@ -677,6 +710,7 @@ impl App {
             }
             None => {
                 self.close(false);
+                self.brought = now(false);
                 self.poke(id, Poke::Hop(STEP));
                 wins::activate(first);
             }
@@ -746,7 +780,7 @@ impl App {
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.learn(&format!("app:{id}"), None);
-        self.expect();
+        self.expect_app(Some(&id));
         self.close(false);
         self.starts(&id);
         // One of ours that was chosen among the apps is meant, whatever the keys do.
@@ -778,6 +812,10 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
+        // Its menu or window gets the keyboard now, and these would stay open behind it.
+        if matches!(self.panel(), Some(What::Start | What::Home | What::Clips)) {
+            self.close(false);
+        }
         // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let point = |x: f32, y: f32| (screen.m.x + (x * screen.scale).round() as i32, screen.m.y + (y * screen.scale).round() as i32);

@@ -39,7 +39,11 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
-    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+    // On whole pixels at any scaling, or its edges are smeared.
+    let k = ui.p.scale;
+    let s = (16.0 * k).round() / k;
+    let r = q.center(s, s);
+    ui.picture(&IconRef::File(format!("tray:{i}")), rect((r.x * k).round() / k, (r.y * k).round() / k, s, s));
 }
 /// For laptops. A screen on a desk has buttons for that, and nobody changes it all day.
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
