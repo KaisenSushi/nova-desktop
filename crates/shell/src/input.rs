@@ -1006,6 +1006,11 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Settings => {
+                // Back to the best one, and with the rows as they are now.
+                self.reveal = true;
+                self.later(Tick::Index, 0);
+            }
             _ => {}
         }
     }

@@ -38,8 +38,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     nav.cut_top(4.0);
     ui.field(nav.cut_top(34.0), Field::Settings, tr("Search"), Some(g::SEARCH), 13.0);
     nav.cut_top(8.0);
+    // On a low screen they move closer together.
+    let tall = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 2.0);
+        let r = nav.cut_top(tall).inset(0.0, 2.0);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -105,6 +107,10 @@ fn results(l: &mut List) {
         let p = &r.place;
         let at = if p.section.is_empty() || p.section == page(p.page).1 { page(p.page).1.to_string() } else { format!("{} › {}", page(p.page).1, p.section) };
         if let Some(q) = l.card(&p.title, &at, 30.0) {
+            // The first is the one that Enter opens.
+            if l.ui.out.ring.is_none() {
+                l.ui.out.ring = Some((q.inset(3.0, 2.0), ROW_RADIUS - 3.0));
+            }
             l.ui.p.icon(g::RIGHT, rect(q.right() - CTL_PAD - 14.0, q.y, 14.0, q.h), 12.0, l.ui.c.dim);
             l.ui.spot(q.inset(3.0, 2.0), &p.title, ROW_RADIUS - 3.0, Act::Setting(p.clone())).detail = at;
         }
@@ -771,8 +777,13 @@ fn materials(l: &mut List) {
     l.end_group();
     let area = l.a.cut_top(TALL);
     l.a.cut_top(8.0);
+    let place = Place { page: l.page, section: l.heading.clone(), title: tr("Material").into() };
     if l.dry {
+        l.found.push(Row { place, sub: [tr("Frosted glass"), tr("Liquid glass"), tr("Solid")].join(", ") });
         return;
+    }
+    if l.ui.st.sought.as_ref() == Some(&place) {
+        l.ui.out.ring = Some((area, ROW_RADIUS));
     }
     let st = l.ui.st;
     let c = l.ui.c;

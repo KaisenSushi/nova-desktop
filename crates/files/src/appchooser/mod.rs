@@ -201,7 +201,10 @@ pub(super) unsafe fn screen_in_use() -> RECT {
     let on = if ours { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) } else { windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(on, &mut mi) == 0 { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut mi.rcWork as *mut _ as _, 0); }
+    // shortcut: these windows keep the scale of this thread, so a screen with another one gives way to the main one, until they scale by themselves
+    let (mut dx, mut dy) = (0, 0);
+    let other = windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(on, windows_sys::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && (dx as f32 / 96.0 - ui::scale()).abs() > 0.01;
+    if other || GetMonitorInfoW(on, &mut mi) == 0 { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut mi.rcWork as *mut _ as _, 0); }
     mi.rcWork
 }
 

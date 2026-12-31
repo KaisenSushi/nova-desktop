@@ -136,6 +136,7 @@ pub fn key(h: &Hit) -> Option<String> {
         (Act::Url(p), IconRef::File(_)) => format!("{}:{p}", if h.kind == tr("Folder") { "folder" } else { "file" }),
         (Act::Run(line, _), _) if h.kind == tr("Run") => format!("run:{line}"),
         (Act::Run(..) | Act::Url(_), _) if h.sub == tr("Windows settings") || h.sub == tr("Windows tools") => format!("set:{}", h.title),
+        (Act::Setting(_), _) => format!("set:{} › {}", h.sub, h.title),
         _ if h.kind == tr("Command") && h.sub == smooth_core::APP => format!("do:{}", h.title),
         _ => return None,
     })
@@ -291,9 +292,12 @@ fn every(st: &State, q: &str, only: Only) -> Vec<Hit> {
     }));
     // Our own settings, each with a way straight to it.
     if on(Only::Settings, cfg.settings) && q.chars().count() >= 2 {
-        v.extend(settings_found(&st.rows, q).into_iter().take(if only == Only::Settings { 6 } else { 3 }).map(|(s, r)| {
+        // An app that is called much the same is more likely to be meant, and what hardly fits must not push the web out.
+        v.extend(settings_found(&st.rows, q).into_iter().filter(|(s, _)| *s > 90).take(if only == Only::Settings { 6 } else { 3 }).map(|(s, r)| {
             let (glyph, page) = crate::views::settings::page(r.place.page);
-            hit(&r.place.title, &format!("{} › {page}", smooth_core::APP), IconRef::Glyph(glyph), tr("Settings"), Act::Setting(r.place.clone()), s - 40)
+            let mut h = hit(&r.place.title, &format!("{} › {page}", smooth_core::APP), IconRef::Glyph(glyph), tr("Settings"), Act::Setting(r.place.clone()), s / 2);
+            h.score += key(&h).map_or(0, |k| taste.bonus(&k));
+            h
         }));
     }
     let hide = search::Hidden::new(&cfg.hide);
@@ -346,6 +350,18 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn an_app_comes_before_a_setting_of_that_name() {
+        let mut st = state();
+        st.apps.push(smooth_platform::apps::App { id: "gh".into(), name: "GitHub Desktop".into(), ..Default::default() });
+        let row = |title: &str, sub: &str| Row { place: Place { page: Page::Bar, section: "Blocks".into(), title: title.into() }, sub: sub.into() };
+        st.rows = vec![row("GitHub", ""), row("Clock style", ""), row("Power screen", "opens over the clockwork")];
+        let v = plain(&st, "github");
+        assert_eq!(v[0].title, "GitHub Desktop");
+        assert!(v.iter().any(|h| matches!(&h.act, Act::Setting(p) if p.title == "GitHub")));
+        assert_eq!(plain(&st, "clock style")[0].title, "Clock style");
+        assert!(plain(&st, "clock style").iter().any(|h| h.kind == tr("Web")));
     }
     #[test]
     fn the_obvious_answer_comes_first() {

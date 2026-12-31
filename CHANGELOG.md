@@ -3,7 +3,9 @@
 - A quick click on the bar counts even when the mouse flicks away. Icons and blocks move only when they are held for a moment first.
 - Every setting of Nova can be found: type in the quick search or in Start, and it opens right at that setting. The settings have a search of
   their own too.
-- Questions and progress of deleting, copying and zipping come up on the screen one works on, not always on the main one.
+- Taking a screenshot, the bar and open panels no longer lie over the selection.
+- Questions and progress of deleting, copying and zipping come up on the screen one works on, not always on the main one,
+  as long as both screens have the same scaling.
 - Programs in the background that do not answer a right click get a menu from Nova, with End task. For those that run as administrator
   Windows asks first.
 

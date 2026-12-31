@@ -2231,6 +2231,8 @@ impl App {
         self.st.monitor = monitor;
         self.show_focus(None);
         self.set_field(None);
+        // A page that is chosen is wanted, not what was found.
+        self.st.drafts.remove(&Field::Settings);
         if fresh {
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
         }
@@ -2319,7 +2321,12 @@ impl App {
             self.st.rows = rows;
             self.dirty |= topic::EDIT;
             if matches!(self.panel(), Some(What::Start | What::Find)) && !self.st.draft(Field::Search).trim().is_empty() {
-                self.edited(Field::Search);
+                if self.st.selected == 0 {
+                    self.edited(Field::Search);
+                } else {
+                    self.refresh_search();
+                    self.dirty |= topic::SEARCH;
+                }
             }
         }
     }
@@ -2402,7 +2409,6 @@ impl App {
                 self.workspace_drafts();
                 self.st.autostart = crate::install::autostart();
                 self.st.desk_old = crate::renew::old();
-                self.st.drafts.remove(&Field::Settings);
                 self.later(Tick::Index, 0);
             }
             _ => {}

@@ -18,9 +18,9 @@ use windows_sys::Win32::{
         CreateWindowExW, DefWindowProcW, DestroyWindow,
         MSG, GetMessageW, PostQuitMessage, TranslateMessage, DispatchMessageW, WM_KEYDOWN,
         IsIconic, IsWindow, KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW, SetTimer, ShowWindow, SetWindowTextW,
-        SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+        SetForegroundWindow, SetWindowPos, WNDCLASSW, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
         WM_PAINT, WM_TIMER, WM_LBUTTONDOWN, WM_MOUSEMOVE, WS_CAPTION, WS_EX_APPWINDOW,
-        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, SPI_GETWORKAREA, HWND_TOPMOST, HWND_NOTOPMOST,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, HWND_TOPMOST, HWND_NOTOPMOST,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     }},
 };

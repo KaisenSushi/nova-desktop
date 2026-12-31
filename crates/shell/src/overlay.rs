@@ -1369,6 +1369,10 @@ impl Overlay {
         next
     }
     pub fn raise(&self) {
+        // What a screenshot is taken of lies under the tool for it, and so does all of this.
+        if crate::snip::ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         if self.side != Side::Gone {
             win::raise(self.show);
             win::raise(self.input);
