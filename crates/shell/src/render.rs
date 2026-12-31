@@ -316,6 +316,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Player
         }
         "player-small" => What::Player,
+        "player-video" => {
+            if let Some((p, _, tint)) = st.cover.take() {
+                let wide: Vec<u8> = (0..400 * 225).flat_map(|i| { let at = ((i / 400 * 96 / 225) * 96 + (i % 400) * 96 / 400) * 4; p.bgra[at..at + 4].to_vec() }).collect();
+                st.cover = Some((Arc::new(Pixels { w: 400, h: 225, bgra: wide.clone() }), Bitmap::new(400, 225, wide), tint));
+            }
+            st.cfg.look.album_colour = false;
+            What::Player
+        }
         "player-bare" => {
             st.cover = None;
             if let Some(t) = &mut st.track {
@@ -839,7 +847,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player player-small player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

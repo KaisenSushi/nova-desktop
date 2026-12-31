@@ -1,5 +1,5 @@
 //! What is playing, large: the cover, and everything one does with a song.
-use super::bar::{music_color, volume_glyph};
+use super::bar::volume_glyph;
 use super::home::transport_keys;
 use super::radius;
 use crate::state::*;
@@ -26,26 +26,33 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let all = ui.p.area();
-    let tint = music_color(st);
+    // Only a colour of the cover: the accent is black or white by default and would make it grey.
+    let tint = st.cover.as_ref().and_then(|k| k.2).filter(|_| st.cfg.look.album_colour);
     let round = radius(st, &What::Player, all);
-    let ground = if c.dark { smooth_core::color::rgb(0x0B0B0D) } else { smooth_core::color::rgb(0xF6F6F8) }.mix(tint, if st.cover.is_some() { 0.16 } else { 0.0 });
+    let base = smooth_core::color::rgb(if c.dark { 0x0B0B0D } else { 0xF6F6F8 });
+    let ground = tint.map_or(base, |t| base.mix(t, 0.16));
     ui.p.fill(all, round, ground);
     let mut a = all;
     let cover = a.cut_top(all.h - BELOW);
     match &st.cover {
         Some(k) => {
             // Browsers often hand out a tiny one. Large it is only a blur, so it is that, with the sharp one on it.
-            let small = k.0.w.max(k.0.h) < SHARP;
+            let small = k.0.w.min(k.0.h) < SHARP;
             ui.p.image(&k.1, cover, round, if small { 0.4 } else { 1.0 });
             // Its lower half goes over into the ground, corners included.
             let fade = rect(cover.x, cover.y + cover.h * 0.45, cover.w, cover.h * 0.55);
             ui.p.fill_gradient(fade, 0.0, &[(0.0, ground.alpha(0.0)), (0.75, ground.alpha(0.92)), (1.0, ground)], false);
             if small {
-                let side = (cover.h - INTO - 60.0).min(190.0);
-                ui.p.image(&k.1, rect(cover.x, cover.y, cover.w, cover.h - INTO).center(side, side), 14.0, 1.0);
+                // In its own shape: those of videos are wide.
+                let (w, h) = (k.0.w as f32, k.0.h as f32);
+                let f = ((cover.w - 2.0 * SIDE) / w).min((cover.h - INTO - 16.0).min(190.0) / h);
+                ui.p.image(&k.1, rect(cover.x, cover.y, cover.w, cover.h - INTO).center(w * f, h * f), 14.0, 1.0);
             }
         }
-        None => ui.picture(&IconRef::App(t.app.clone()), cover.center(96.0, 96.0)),
+        None => {
+            let s = (cover.h - 2.0 * INTO).min(96.0);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(s, s));
+        }
     }
     ui.spot(rect(cover.x, cover.y, cover.w, cover.h - INTO - 4.0), tr("Open the player"), round, Act::OpenPlayer).glow = None;
     if t.sources > 1 {

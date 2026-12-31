@@ -777,7 +777,7 @@ impl State {
         }
     }
     /// What it shows the rest of the time.
-    fn greeting(&self) -> Pill {
+    pub fn greeting(&self) -> Pill {
         let next = || self.next_event().map(|(start, title)| Pill::Next(start, title.into()));
         match self.cfg.bar.shows {
             _ if !self.cfg.bar.has(Island::Pill) => Pill::Nothing,

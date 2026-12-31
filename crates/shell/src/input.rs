@@ -686,9 +686,8 @@ impl App {
         }
     }
     fn slide_end(&mut self, s: &Slide) {
-        // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
-            let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        if *s == Slide::Seek {
+            self.seek_end();
         }
     }
 
@@ -1190,6 +1189,16 @@ impl App {
     }
     /// After repainting: places have new numbers or are gone, and pages may be new.
     pub fn check_focus(&mut self) {
+        // Controls come and go in this panel: follow the focused one by its name.
+        if let Some((w, slot, p)) = self.focus.filter(|f| f.1 == Slot::Pop && self.panel() == Some(&What::Player)) {
+            let moved = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| {
+                let named = |q: &Place| s.page.spot(*q).is_some_and(|x| x.label == self.focus_name);
+                if named(&p) { None } else { s.page.order().into_iter().find(named) }
+            });
+            if let Some(q) = moved {
+                self.focus = Some((w, slot, q));
+            }
+        }
         // A list changed under its chrome: a place kept by number would be another control.
         let swapped: Vec<(isize, Slot)> = self.screens.iter_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
         if let Some((w, slot, p)) = self.focus.filter(|f| swapped.contains(&(f.0, f.1))) {

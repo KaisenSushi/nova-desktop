@@ -62,6 +62,8 @@ pub enum Tick {
     Passing,
     /// Is what was opened still being used?
     Left,
+    /// Has the music really ended?
+    Silent,
     /// Put what was chosen where the user was writing.
     Paste,
     /// The picture of a screenshot reaches the pill.
@@ -776,6 +778,7 @@ impl App {
                 }
             }
             Tick::Left => self.left(),
+            Tick::Silent => self.tune(),
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
@@ -1495,6 +1498,20 @@ impl App {
         } else if t.is_some() {
             self.heard.passed.clear();
         }
+        // The position under the pointer is that of the song it was taken from.
+        if matches!(&self.grab, crate::input::Grab::Slide(Slide::Seek, ..)) {
+            return;
+        }
+        if t.is_some() {
+            self.heard.quiet = None;
+        } else if self.st.track.is_some() && self.panel() == Some(&What::Player) {
+            // Between two songs, or on the way to another player, there is none for a moment.
+            let since = *self.heard.quiet.get_or_insert(now);
+            if now.duration_since(since) < Duration::from_millis(1500) {
+                self.after(Tick::Silent, 1500);
+                return;
+            }
+        }
         let st = &mut self.st;
         if st.track == t {
             return;
@@ -1513,6 +1530,16 @@ impl App {
         if self.st.track.is_none() && self.panel() == Some(&What::Player) {
             self.close(true);
         }
+    }
+
+    /// A song is moved once, when the finger lifts, unless another one plays by now.
+    pub fn seek_end(&mut self) {
+        let Some((app, title, position, at)) = self.st.track.as_ref().map(|t| (t.app.clone(), t.title.clone(), t.position, t.at)) else { return };
+        if let Some(h) = self.heard.track.as_mut().filter(|h| h.app == app && h.title == title) {
+            (h.position, h.at) = (position, at);
+            let _ = self.to.media.send(os::media::Cmd::Seek(position));
+        }
+        self.tune();
     }
 
     // The desktop around.
@@ -2846,6 +2873,8 @@ struct Heard {
     windows: HashMap<String, isize>,
     /// The hidden one another was already looked for.
     passed: String,
+    /// Since when there is none, while its panel is open.
+    quiet: Option<Instant>,
 }
 /// Whether a player stays in sight. Closing the window of a film ends it; music that goes on without a window
 /// was sent to the background, and may be paused there.
