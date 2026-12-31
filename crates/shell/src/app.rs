@@ -104,12 +104,16 @@ pub enum Tick {
     TrayMenu,
     /// Has a tray app shown anything after the click?
     TrayQuiet,
+    /// Something on the bar has been pressed for a while.
+    Hold,
+    /// Does the desktop still run the version from before an update?
+    DeskOld,
 }
 
 /// A tray icon that was clicked with the right button, and how things were then.
 pub struct Asked {
     pub pid: u32,
-    pub key: String,
+    pub icon: tray::Icon,
     pub at: crate::acts::At,
     pub front: isize,
     pub seen: Vec<isize>,
@@ -721,7 +725,7 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             // All of these wait until the game is over, unless something of ours is open, such as the settings on another screen; see `look_around`.
-            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip | Tick::Clean if self.game && self.shown.panel.is_none() => self.put_off.push(t),
+            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip | Tick::DeskOld if self.game && self.shown.panel.is_none() => self.put_off.push(t),
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -792,6 +796,7 @@ impl App {
             }
             Tick::Left => self.left(),
             Tick::Silent => self.tune(),
+            Tick::Hold => self.hold(),
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
@@ -909,6 +914,8 @@ impl App {
             Tick::Clean => {
                 let failed = !self.memory.failed.is_empty() && self.release.is_none();
                 util::thread("clean", move || crate::update::clean(failed));
+            }
+            Tick::DeskOld => {
                 self.st.desk_old = crate::renew::old();
                 if self.st.desk_old && !self.run.hands_off {
                     self.say(tr("One more step for the update"), tr("The desktop still runs the version before it."));
@@ -957,9 +964,10 @@ impl App {
             Tick::TrayQuiet => {
                 if let Some(a) = self.asked_tray.take() {
                     // Its menu, or anything else it does, comes to the front or can be seen.
-                    let quiet = wins::foreground() == a.front && wins::seen_of(a.pid).iter().all(|w| a.seen.contains(w));
+                    let front = wins::foreground();
+                    let quiet = front == a.front && wins::pid(util::hwnd(front)) != a.pid && wins::seen_of(a.pid).iter().all(|w| a.seen.contains(w)) && self.st.tray.contains(&a.icon);
                     if quiet && self.shown.menu.is_none() && !self.game {
-                        self.own_tray_menu(a.pid, a.key, a.at);
+                        self.own_tray_menu(a.pid, a.icon.pin_key, a.at);
                     }
                 }
             }
@@ -989,7 +997,9 @@ impl App {
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // A program that is just starting puts its window in front by itself. Nobody chose to leave what was opened a
                 // moment ago, so it stays. Some programs try more than once.
-                if !on && !self.soft && !self.run.hands_off && (here(&self.shown.panel) || here(&self.shown.menu)) && self.opened.0.elapsed() < STAYS && self.opened.1 < 6 && wins::fullscreen(wins::foreground()).is_none() && !win::left_by_hand() {
+                if !on && !self.soft && !self.run.hands_off && (here(&self.shown.panel) || here(&self.shown.menu)) && self.opened.0.elapsed() < STAYS && self.opened.1 < 6 && wins::fullscreen(wins::foreground()).is_none()
+                    // The menu of a program that was only slow has come after all.
+                    && !self.shown.menu.as_ref().is_some_and(|p| matches!(p.what, What::Menu(Menu::Tray(..)))) && !win::left_by_hand() {
                     self.opened.1 += 1;
                     win::focus(h);
                     return;
@@ -2663,6 +2673,7 @@ impl App {
             self.st.update = Stage::Failed(tr("The new version does not start on this computer").into());
         }
         self.after(Tick::Clean, 45_000);
+        self.after(Tick::DeskOld, 6000);
     }
     fn look_for_update(&mut self) {
         if !self.st.update.busy() && !matches!(self.st.update, Stage::Ready(_)) {

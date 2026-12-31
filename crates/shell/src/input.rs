@@ -41,8 +41,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
-    /// Where on it the pointer is, from its middle, and where it was pressed.
-    Island(Island, f32, (f32, f32)),
+    /// Where on it the pointer is, from its middle, and where and when it was pressed.
+    Island(Island, f32, (f32, f32), Instant),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -132,8 +132,8 @@ impl App {
                 self.point(n, Some((x, y)));
                 self.point_clip();
             }
-            Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
-                if (x - px).hypot(y - py) > TAKE_DRAG {
+            Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, since, .. } => {
+                if (x - px).hypot(y - py) > TAKE_DRAG && !(self.is_island(n, *slot) && since.elapsed() < HOLD) {
                     let (id, slot, place, scale) = (*id, *slot, *place, self.screens[n].scale);
                     self.grab = Grab::None;
                     self.squeeze(n, slot, false);
@@ -158,12 +158,12 @@ impl App {
                     // Pulled up or down an app goes nowhere, and neither do the others.
                     (Slot::Bar(Island::Apps), Some(_)) => {}
                     (Slot::Bar(i), _) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
-                        let (i, place, from) = (*i, *place, (*px, *py));
+                        let (i, place, from, since) = (*i, *place, (*px, *py), *since);
                         let grip = self.grip(n, i, from.0);
                         self.hide_tip();
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
-                        self.grab = Grab::Island(i, grip, from);
+                        self.grab = Grab::Island(i, grip, from, since);
                         self.drag_island(n, i, x, grip);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
@@ -191,10 +191,10 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
-            Grab::Island(i, grip, from) => {
-                let (i, grip, from) = (*i, *grip, *from);
+            Grab::Island(i, grip, from, since) => {
+                let (i, grip, from, since) = (*i, *grip, *from, *since);
                 // A click between two apps moves nothing.
-                if self.shown.held.is_some() || (x - from.0).hypot(y - from.1) > ISLAND_DRAG {
+                if self.shown.held.is_some() || since.elapsed() >= HOLD && (x - from.0).hypot(y - from.1) > ISLAND_DRAG {
                     self.drag_island(n, i, x, grip);
                 }
             }
@@ -423,6 +423,7 @@ impl App {
 
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
+        self.last = (sx, sy);
         self.asked_tray = None;
         // A click on our own glass is not one elsewhere; see `App::left`.
         if !self.screens.iter().any(|s| s.input == wins::foreground()) {
@@ -461,7 +462,7 @@ impl App {
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if slot == Slot::Bar(Island::Apps) && button == Button::Left && self.is_island(n, slot) && self.shown.panel.is_none() {
                 win::capture(Some(h));
-                self.grab = Grab::Island(Island::Apps, self.grip(n, Island::Apps, x), (x, y));
+                self.grab = Grab::Island(Island::Apps, self.grip(n, Island::Apps, x), (x, y), Instant::now());
                 return;
             }
             // On an empty part of the bar the right button still means the bar's menu.
@@ -516,6 +517,16 @@ impl App {
                 } else { spot.drag.clone() }, take: spot.take, since: Instant::now() }
             }
         };
+        if button == Button::Left && self.is_island(n, slot) {
+            self.later(Tick::Hold, FLICK.as_millis() as u64);
+        }
+    }
+    /// Pressed on the bar for a while: if the pointer has moved before that and rests now, it is a drag all the same.
+    pub fn hold(&mut self) {
+        if let Grab::Press { win, slot: Slot::Bar(_), button: Button::Left, .. } = &self.grab {
+            let (h, (x, y)) = (*win, self.last);
+            self.moved(h, x, y);
+        }
     }
     pub fn repeat(&mut self) {
         let Some((by, times)) = self.repeat else { return };
@@ -569,7 +580,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
                 // The page may have changed in the meantime; then this is a different button.
-                let flick = button == Button::Left && matches!(slot, Slot::Bar(_)) && flicked(x - px, from.w, since.elapsed());
+                let flick = button == Button::Left && self.is_island(n, slot) && flicked(x - px, from.w, since.elapsed());
                 if hit != Some((slot, Some(place))) && !flick || spot.label != label {
                     return;
                 }

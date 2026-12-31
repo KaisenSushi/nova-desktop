@@ -244,6 +244,8 @@ impl App {
                     self.say(tr("Windows did not allow it"), &self.st.app_name(&id));
                 }
             }
+            // It has ended by itself, and the number may be that of another one by now.
+            Act::EndProcess(pid) if !self.st.tray.iter().any(|t| tray::owner_pid(t) == pid) => {}
             Act::EndProcess(pid) => {
                 if wins::end_task(pid) {
                 } else if !wins::is_shell(pid) && wins::elevated(pid) {
@@ -846,7 +848,7 @@ impl App {
                 return self.own_tray_menu(pid, t.pin_key.clone(), at);
             }
             if c == tray::Click::Right && pid != 0 && !self.run.hands_off {
-                self.asked_tray = Some(crate::app::Asked { pid, key: t.pin_key.clone(), at, front, seen });
+                self.asked_tray = Some(crate::app::Asked { pid, icon: t.clone(), at, front, seen });
                 self.later(Tick::TrayQuiet, 900);
             }
         }
