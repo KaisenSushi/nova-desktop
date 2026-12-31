@@ -90,6 +90,32 @@ pub enum Page {
     Keys,
     About,
 }
+/// Where a row of the settings is: the page, the heading above it, and its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub page: Page,
+    pub section: String,
+    pub title: String,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub place: Place,
+    pub sub: String,
+}
+/// The rows that answer `q`, the best first. What is said below a name counts less than the name.
+pub fn settings_found<'a>(rows: &'a [Row], q: &str) -> Vec<(i32, &'a Row)> {
+    use smooth_core::search::score;
+    let mut v: Vec<(i32, &Row)> = rows
+        .iter()
+        .filter_map(|r| {
+            // There whole words count, or letters from all over it would do.
+            let more = score(q, &format!("{} {} {}", r.place.title, r.place.section, r.sub)).filter(|_| q.split_whitespace().all(|w| [&r.place.title, &r.place.section, &r.sub].iter().any(|t| t.to_lowercase().contains(&w.to_lowercase())))).map(|s| s / 2 - 100);
+            Some((score(q, &r.place.title).max(more)?, r))
+        })
+        .collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v
+}
 impl Page {
     pub const ALL: [Page; 8] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::About];
 }
@@ -121,6 +147,8 @@ pub enum Field {
     Greeting,
     /// A pattern of what the search leaves out.
     Hide,
+    /// The search in the settings.
+    Settings,
     /// The name of a workspace, by its number.
     Workspace(u8),
     /// One of the main colours of the theme in use.
@@ -277,6 +305,8 @@ pub enum Act {
     PermanentLater,
     /// Start the desktop again, with the new version.
     RenewDesktop,
+    /// Open the settings where this one is.
+    Setting(Place),
     /// Archives open in the built-in file manager, or in the program Windows has for them.
     /// Ends what runs in the background for nothing.
     Clean,
@@ -425,6 +455,9 @@ pub struct State {
     /// The desktop still runs the version from before an update; it is being started again.
     pub desk_old: bool,
     pub desk_busy: bool,
+    /// Every row of the settings, to look for, and the one that is being pointed out.
+    pub rows: Vec<Row>,
+    pub sought: Option<Place>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
@@ -584,6 +617,8 @@ impl State {
             players: vec![],
             desk_old: false,
             desk_busy: false,
+            rows: vec![],
+            sought: None,
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
@@ -862,6 +897,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_setting_is_found_by_its_name_first() {
+        let row = |title: &str, section: &str, sub: &str| Row { place: Place { page: Page::Bar, section: section.into(), title: title.into() }, sub: sub.into() };
+        let all = [row("Graphics card", "Blocks", ""), row("Power screen", "Basics", "Opens over the clock"), row("Clock style", "Look", "")];
+        let found = |q| settings_found(&all, q).into_iter().map(|r| r.1.place.title.as_str()).collect::<Vec<_>>();
+        assert_eq!(found("clock"), ["Clock style", "Power screen"]);
+        assert_eq!(found("blocks graphics"), ["Graphics card"]);
+        assert!(found("zebra").is_empty());
+    }
     #[test]
     fn the_chosen_name_goes_before_that_of_windows() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

@@ -289,6 +289,13 @@ fn every(st: &State, q: &str, only: Only) -> Vec<Hit> {
         let act = if p.link.starts_with("ms-settings:") || p.link.starts_with("windowsdefender:") { Act::Url(p.link.clone()) } else { Act::Run(p.link.clone(), false) };
         hit(&p.title, tr("Windows settings"), IconRef::Glyph(p.glyph.unwrap_or(g::SETTINGS)), tr("Settings"), act, s - 60)
     }));
+    // Our own settings, each with a way straight to it.
+    if on(Only::Settings, cfg.settings) && q.chars().count() >= 2 {
+        v.extend(settings_found(&st.rows, q).into_iter().take(if only == Only::Settings { 6 } else { 3 }).map(|(s, r)| {
+            let (glyph, page) = crate::views::settings::page(r.place.page);
+            hit(&r.place.title, &format!("{} › {page}", smooth_core::APP), IconRef::Glyph(glyph), tr("Settings"), Act::Setting(r.place.clone()), s - 40)
+        }));
+    }
     let hide = search::Hidden::new(&cfg.hide);
     v.retain(|h| !hide.name(&h.title));
     if !all {

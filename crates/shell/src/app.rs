@@ -64,6 +64,11 @@ pub enum Tick {
     Left,
     /// Has the music really ended?
     Silent,
+    /// Go through the settings, so that they can be found.
+    Index,
+    /// Scroll to the setting that was looked for, and let go of it.
+    Sought,
+    Found,
     /// Put what was chosen where the user was writing.
     Paste,
     /// The picture of a screenshot reaches the pill.
@@ -796,6 +801,19 @@ impl App {
             }
             Tick::Left => self.left(),
             Tick::Silent => self.tune(),
+            Tick::Index => self.index_settings(),
+            Tick::Sought => {
+                if let Some(What::Settings(p)) = self.panel().cloned() {
+                    for s in &mut self.screens {
+                        let _ = s.with(&self.st, self.motion, Slot::Sheet, |cx, s| s.page.reveal(cx, &What::Settings(p)));
+                    }
+                }
+                self.later(Tick::Found, 2500);
+            }
+            Tick::Found => {
+                self.st.sought = None;
+                self.dirty |= topic::VIEW;
+            }
             Tick::Hold => self.hold(),
             Tick::Haul => self.haul(),
             Tick::Look => {
@@ -2292,6 +2310,19 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// Every row of the settings. They change with what is switched on, so it is done again whenever they may be looked for.
+    fn index_settings(&mut self) {
+        let ctx = crate::ui::Ctx { apps: 1, monitor: self.st.main, w: 1920.0, h: 1080.0 };
+        let mut rows = vec![];
+        let done = self.gfx.offscreen(1, 1, 1.0, |p| rows = crate::views::settings::index(&mut crate::ui::Ui::new(p, &self.st, ctx)));
+        if done.is_ok() && rows != self.st.rows {
+            self.st.rows = rows;
+            self.dirty |= topic::EDIT;
+            if matches!(self.panel(), Some(What::Start | What::Find)) && !self.st.draft(Field::Search).trim().is_empty() {
+                self.edited(Field::Search);
+            }
+        }
+    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
@@ -2299,6 +2330,7 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.later(Tick::Index, 150);
                 self.st.run_box = false;
                 self.st.gone.clear();
                 self.st.folder_edit = None;
@@ -2320,6 +2352,7 @@ impl App {
                 }
             }
             What::Find => {
+                self.later(Tick::Index, 150);
                 self.st.run_box = std::mem::take(&mut self.run_next);
                 self.st.gone.clear();
                 if self.st.cfg.search.disk() && !self.st.run_box {
@@ -2369,6 +2402,8 @@ impl App {
                 self.workspace_drafts();
                 self.st.autostart = crate::install::autostart();
                 self.st.desk_old = crate::renew::old();
+                self.st.drafts.remove(&Field::Settings);
+                self.later(Tick::Index, 0);
             }
             _ => {}
         }

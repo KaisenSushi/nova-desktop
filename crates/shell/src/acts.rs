@@ -605,6 +605,19 @@ impl App {
             }
             Act::Permanent(_) if self.st.permanent.busy => {}
             Act::Permanent(on) => self.permanent(on),
+            Act::Setting(p) => {
+                self.st.drafts.remove(&Field::Settings);
+                self.set_field(None);
+                let page = What::Settings(p.page);
+                self.st.sought = Some(p);
+                self.cancel(Tick::Found);
+                if self.panel() != Some(&page) {
+                    self.act(Act::Open(page), at);
+                }
+                self.dirty |= topic::VIEW | topic::EDIT;
+                // Once it is there.
+                self.later(Tick::Sought, 60);
+            }
             Act::RenewDesktop => {
                 self.st.toast = None;
                 if self.st.desk_old && !self.st.desk_busy {
@@ -890,6 +903,12 @@ impl App {
                 }
             }
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Settings => {
+                if let Some(p) = settings_found(&self.st.rows, &text).first().map(|r| r.1.place.clone()) {
+                    let at = self.keyboard();
+                    self.act(Act::Setting(p), at);
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

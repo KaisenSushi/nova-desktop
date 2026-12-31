@@ -192,9 +192,26 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
     DefSubclassProc(h, m, wp, lp)
 }
 
-/// Where a window of this size goes to be centred on `owner` (the desktop without one), kept on its monitor.
+/// The free part of the screen somebody works on: that of our own window in front, or else that of the pointer.
+pub(super) unsafe fn screen_in_use() -> RECT {
+    let (front, mut pid, mut p) = (GetForegroundWindow(), 0, POINT { x: 0, y: 0 });
+    GetWindowThreadProcessId(front, &mut pid);
+    GetCursorPos(&mut p);
+    let ours = pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() && !desk() && IsIconic(front) == 0;
+    let on = if ours { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) } else { windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(on, &mut mi) == 0 { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut mi.rcWork as *mut _ as _, 0); }
+    mi.rcWork
+}
+
+/// Where a window of this size goes to be centred on `owner` (the screen in use without one), kept on its monitor.
 pub(super) unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
-    let on = if owner.is_null() { GetDesktopWindow() } else { owner };
+    if owner.is_null() {
+        let a = screen_in_use();
+        return (a.left + ((a.right - a.left - w) / 2).max(0), a.top + ((a.bottom - a.top - h) / 2).max(0));
+    }
+    let on = owner;
     let mut r: RECT = std::mem::zeroed();
     GetWindowRect(on, &mut r);
     let mut mi: MONITORINFO = std::mem::zeroed();

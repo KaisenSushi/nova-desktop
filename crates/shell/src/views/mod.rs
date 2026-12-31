@@ -155,7 +155,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}{}{}", st.draft(Field::Search).is_empty(), start::sum(st).is_some(), st.all_apps), st.folder_view.clone().unwrap_or_default()),
-        What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Settings(p) => ("settings".into(), if settings::seeking(st) { "search".into() } else { format!("{p:?}") }),
         What::Windows(_) => (format!("{w:?}{}", st.preview_page), String::new()),
         w => (format!("{w:?}"), String::new()),
     };

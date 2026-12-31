@@ -13,7 +13,7 @@ const ROW_PAD: f32 = 16.0;
 const CTL_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 
-fn page(p: Page) -> (char, &'static str) {
+pub fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
@@ -35,7 +35,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     logo(ui.p, top.cut_left(22.0).center(20.0, 20.0), c.text);
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
-    nav.cut_top(6.0);
+    nav.cut_top(4.0);
+    ui.field(nav.cut_top(34.0), Field::Settings, tr("Search"), Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 2.0);
         let on = x == p;
@@ -53,12 +55,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if seeking(ui.st) { tr("Search") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     a.cut_bottom(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, group: None, groups: vec![] };
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, group: None, groups: vec![], page: p, heading: String::new(), found: vec![] };
         rows(&mut l, p);
         1e5 - l.a.h
     };
@@ -68,7 +70,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
     // Rows of a group lie on one card, and how far that goes is only known at its end.
-    let mut list = List { ui, a: rect(a.x, a.y, a.w, 1e5), dry: true, group: None, groups: vec![] };
+    let mut list = List { ui, a: rect(a.x, a.y, a.w, 1e5), dry: true, group: None, groups: vec![], page: p, heading: String::new(), found: vec![] };
     rows(&mut list, p);
     list.end_group();
     for g in std::mem::take(&mut list.groups) {
@@ -78,6 +80,40 @@ pub fn body(ui: &mut Ui, p: Page) {
     rows(&mut list, p);
 }
 
+/// Is something being looked for here?
+pub fn seeking(st: &State) -> bool {
+    !st.draft(Field::Settings).trim().is_empty()
+}
+/// Every row there is now, on all pages.
+pub fn index(ui: &mut Ui) -> Vec<Row> {
+    let w = W - NAV - 52.0;
+    let mut l = List { ui, a: rect(0.0, 0.0, w, 1e5), dry: true, group: None, groups: vec![], page: Page::General, heading: String::new(), found: vec![] };
+    for p in Page::ALL {
+        (l.page, l.heading) = (p, String::new());
+        page_rows(&mut l, p);
+    }
+    l.found
+}
+/// What was found, each a way to its row.
+fn results(l: &mut List) {
+    let st = l.ui.st;
+    let found = settings_found(&st.rows, st.draft(Field::Settings).trim());
+    if found.is_empty() {
+        return l.note(tr("Nothing found"));
+    }
+    for (_, r) in found.into_iter().take(12) {
+        let p = &r.place;
+        let at = if p.section.is_empty() || p.section == page(p.page).1 { page(p.page).1.to_string() } else { format!("{} › {}", page(p.page).1, p.section) };
+        if let Some(q) = l.card(&p.title, &at, 30.0) {
+            l.ui.p.icon(g::RIGHT, rect(q.right() - CTL_PAD - 14.0, q.y, 14.0, q.h), 12.0, l.ui.c.dim);
+            l.ui.spot(q.inset(3.0, 2.0), &p.title, ROW_RADIUS - 3.0, Act::Setting(p.clone())).detail = at;
+        }
+    }
+}
+fn rows(l: &mut List, p: Page) {
+    if seeking(l.ui.st) { results(l) } else { page_rows(l, p) }
+}
+
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
@@ -85,6 +121,9 @@ struct List<'u, 'a, 'p> {
     /// The card of the rows since the last heading, and all of them so far.
     group: Option<Rect>,
     groups: Vec<Rect>,
+    page: Page,
+    heading: String,
+    found: Vec<Row>,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
@@ -97,6 +136,7 @@ impl List<'_, '_, '_> {
         }
     }
     fn section(&mut self, s: &str) {
+        self.heading = s.into();
         self.end_group();
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
@@ -114,7 +154,14 @@ impl List<'_, '_, '_> {
         let g = self.group.get_or_insert(rect(r.x, r.y, r.w, 0.0));
         g.h = r.bottom() - g.y;
         if self.dry {
+            if !title.is_empty() {
+                self.found.push(Row { place: Place { page: self.page, section: self.heading.clone(), title: title.into() }, sub: sub.into() });
+            }
             return None;
+        }
+        // The one that was looked for: it is scrolled to and stands out for a moment.
+        if self.ui.st.sought.as_ref().is_some_and(|s| s.page == self.page && s.section == self.heading && s.title == title) && !seeking(self.ui.st) {
+            self.ui.out.ring = Some((r.inset(3.0, 2.0), ROW_RADIUS - 3.0));
         }
         let c = self.ui.c;
         if !first {
@@ -225,7 +272,7 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
-fn rows(l: &mut List, p: Page) {
+fn page_rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     match p {

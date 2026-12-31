@@ -323,6 +323,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "bar-clock" => What::Island(Island::Status),
         "bar-music" => What::Island(Island::Music),
+        "settings-find" | "settings-found" => {
+            let mut all = vec![];
+            let ctx = Ctx { apps: 1, monitor: 1, w: 1920.0, h: 1080.0 };
+            let _ = Gfx::new().and_then(|g| g.offscreen(1, 1, 1.0, |p| all = views::settings::index(&mut Ui::new(p, &st, ctx))));
+            st.rows = all;
+            if name == "settings-find" {
+                st.drafts.insert(Field::Settings, TextBox::new("clock"));
+                st.field = Some(Field::Settings);
+                What::Settings(Page::General)
+            } else {
+                st.sought = settings_found(&st.rows, "gaming").first().map(|r| r.1.place.clone());
+                What::Settings(st.sought.as_ref().map_or(Page::General, |s| s.page))
+            }
+        }
+        "find-setting" => {
+            let mut all = vec![];
+            let ctx = Ctx { apps: 1, monitor: 1, w: 1920.0, h: 1080.0 };
+            let _ = Gfx::new().and_then(|g| g.offscreen(1, 1, 1.0, |p| all = views::settings::index(&mut Ui::new(p, &st, ctx))));
+            st.rows = all;
+            st.drafts.insert(Field::Search, TextBox::new("clock style"));
+            st.field = Some(Field::Search);
+            st.results = crate::search::results(&st, "clock style");
+            What::Find
+        }
         "settings-renew" => {
             st.desk_old = true;
             What::Settings(Page::General)
@@ -864,7 +888,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player bar-music settings-renew pill-renew player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player bar-music settings-renew settings-find settings-found pill-renew player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

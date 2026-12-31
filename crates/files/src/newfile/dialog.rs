@@ -211,15 +211,7 @@ pub(crate) unsafe fn add_type_dialog(h: HWND) {
     let mut r = RECT { left: 0, top: 0, right: ui::sc(420), bottom: ui::sc(228) };
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
-    let (x, y) = if owner.is_null() {
-        let mut wrc: RECT = std::mem::zeroed();
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wrc as *mut _ as _, 0);
-        ((wrc.left + wrc.right - ww) / 2, (wrc.top + wrc.bottom - wh) / 2)
-    } else {
-        let mut orc: RECT = std::mem::zeroed();
-        GetWindowRect(owner, &mut orc);
-        ((orc.left + orc.right - ww) / 2, (orc.top + orc.bottom - wh) / 2)
-    };
+    let (x, y) = appchooser::centred(owner, ww, wh);
     let brush = CreateSolidBrush(ui::pill());
     let font = ui::font(14, 400, ui::ui_face());
     let win = CreateWindowExW(ex, cls.as_ptr(), w(title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
