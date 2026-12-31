@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// What is playing, large.
+    Player,
     Start,
     /// The quick search in the upper part of the screen.
     Find,
@@ -894,7 +896,7 @@ mod tests {
     #[test]
     fn the_greeting_says_what_was_chosen() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        st.track = Some(os::media::Track { app: "player".into(), title: "Song".into(), artist: String::new(), cover: None, playing: false, position: 0.0, duration: 0.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, sources: 1 });
+        st.track = Some(os::media::Track { app: "player".into(), title: "Song".into(), artist: String::new(), cover: None, playing: false, position: 0.0, duration: 0.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, shuffle: None, repeat: None, sources: 1 });
         assert_eq!(st.pill(), Pill::Nothing, "there is none by default");
         st.cfg.bar.show(Island::Pill);
         for (shows, pill) in [(Shows::Greeting, Pill::Idle), (Shows::Music, Pill::Media), (Shows::Everything, Pill::Media), (Shows::Timer, Pill::Nothing), (Shows::Event, Pill::Nothing), (Shows::Text, Pill::Nothing)] {

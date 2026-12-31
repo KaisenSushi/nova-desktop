@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod find;
 pub mod home;
+pub mod player;
 pub mod menu;
 pub mod power;
 pub mod quick;
@@ -51,6 +52,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Player => tr("Music").into(),
         What::Start => tr("Start").into(),
         What::Find => if st.run_box { tr("Run") } else { tr("Quick search") }.into(),
         What::Code => tr("Login code").into(),
@@ -87,6 +89,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
+        What::Player => MEDIA | SOUND | ICONS | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Find => SEARCH | ICONS | EDIT | VIEW,
         What::Code => PILL | VIEW,
@@ -146,6 +149,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Player => (format!("player{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}{}{}", st.draft(Field::Search).is_empty(), start::sum(st).is_some(), st.all_apps), st.folder_view.clone().unwrap_or_default()),
@@ -161,6 +165,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Player => player::size(ctx),
         What::Start => start::size(st, ctx),
         What::Find => find::size(st, ctx),
         What::Code => bar::CODE_SIZE,
@@ -215,6 +220,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Player => player::draw(ui),
         What::Start => start::draw(ui),
         What::Find => find::draw(ui),
         What::Code => bar::code(ui),

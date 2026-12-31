@@ -670,7 +670,7 @@ impl App {
             let _ = self.to.stats.send(StatsAsk { network: false, disks: false, disk_activity: false, gpu: false, top: false });
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -718,7 +718,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player)) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let open = self.top_shown().is_some();
@@ -1510,6 +1510,9 @@ impl App {
         }
         st.track = t;
         self.dirty |= topic::MEDIA;
+        if self.st.track.is_none() && self.panel() == Some(&What::Player) {
+            self.close(true);
+        }
     }
 
     // The desktop around.

@@ -56,7 +56,7 @@ fn narrow(s: Shape, part: f32) -> Shape {
 /// The island whose panel it is. It opens above the button that asked for it; the bar itself never changes for that.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Code | What::Shot => Some(Island::Pill),
+        What::Home | What::Player | What::Code | What::Shot => Some(Island::Pill),
         What::Start | What::Clips | What::Group(_) => Some(Island::Apps),
         What::Quick(_) => Some(Island::Status),
         _ => None,

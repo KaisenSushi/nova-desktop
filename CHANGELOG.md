@@ -1,3 +1,8 @@
+## 0.4.0
+
+- A large music panel: click the music on the bar for the cover, the position in the song, the buttons and the volume. Shuffle and repeat are
+  there for players that offer them.
+
 ## 0.3.1
 
 - The right-click menu of the desktop is tidier: View has the icon size and what is shown, Sort by has everything about arranging icons, and
