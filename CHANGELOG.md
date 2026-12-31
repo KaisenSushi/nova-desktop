@@ -1,10 +1,7 @@
 ## 0.4.0
 
 - A large music panel: click the music on the bar for the cover, the position in the song, the buttons and the volume. Shuffle and repeat are
-  there for players that offer them.
-
-## 0.3.1
-
+  there for players that offer them. Album covers lose the coloured bars that video sites put beside them.
 - The right-click menu of the desktop is tidier: View has the icon size and what is shown, Sort by has everything about arranging icons, and
   what is rarely changed is under View, More options. New fence is under New.
 - Submenus no longer have a white edge, and open out of the row they belong to.
