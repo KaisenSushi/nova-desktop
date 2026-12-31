@@ -51,14 +51,22 @@ fn shows_more(pid: u32) -> bool {
             GetWindowThreadProcessId(h, Some(&mut pid));
             if pid == look.0 && IsWindowVisible(h).as_bool() {
                 let n = GetClassNameW(h, &mut class).max(0) as usize;
-                look.1 |= !["Progman", "NovaFence"].contains(&String::from_utf16_lossy(&class[..n]).as_str());
+                look.1 |= !["Progman", "NovaFence", "WorkerW"].contains(&String::from_utf16_lossy(&class[..n]).as_str());
             }
         }
         true.into()
     }
     let mut look = Look(pid, false);
     let _ = unsafe { EnumWindows(Some(one), LPARAM(&mut look as *mut _ as isize)) };
-    look.1
+    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let mut class = [0u16; 16];
+    let n = unsafe {
+        let thread = FindWindowW(w!("Progman"), w!("nova-desktop-window")).map_or(0, |h| GetWindowThreadProcessId(h, None));
+        // Thread 0 would mean the one in front.
+        if thread != 0 && GetGUIThreadInfo(thread, &mut g).is_ok() { GetClassNameW(g.hwndFocus, &mut class).max(0) as usize } else { 0 }
+    };
+    // A name that is being typed is a part of the desktop's own window.
+    look.1 || String::from_utf16_lossy(&class[..n]).eq_ignore_ascii_case("edit")
 }
 
 /// Start it again. The answer: is it done, or was it busy?
@@ -73,8 +81,11 @@ pub fn start(link: &Link) {
                 return None;
             }
             unsafe {
-                let p = OpenProcess(PROCESS_TERMINATE, false, pid).ok()?;
-                let ok = TerminateProcess(p, 0).is_ok();
+                let h = FindWindowW(w!("Progman"), w!("nova-desktop-window")).ok()?;
+                let p = OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok()?;
+                // Its own way out: it finishes its work with files and leaves the clipboard behind. WM_CLOSE would ask about
+                // shutting down. Never by force.
+                let ok = PostMessageW(Some(h), WM_DESTROY, WPARAM(0), LPARAM(0)).is_ok() && WaitForSingleObject(p, 15_000) == WAIT_OBJECT_0;
                 let _ = CloseHandle(p);
                 ok.then_some(())
             }

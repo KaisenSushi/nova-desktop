@@ -4,8 +4,8 @@
 - Music is a block of the bar like the others: off, left, middle or right, next to the greeting or without it.
 - Icons of apps from the Store, such as Claude, no longer stand on a square in the accent colour.
 - Menus of glass have a fine light edge instead of a black line.
-- After an update Nova says when the desktop still runs the old version, and starts it again at a click, without signing out. It waits while
-  files are being copied.
+- After an update Nova says when the desktop still runs the old version, and starts it again at a click, without signing out. It never
+  interrupts work with files.
 
 ## 0.4.0
 

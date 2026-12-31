@@ -708,7 +708,7 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             // All of these wait until the game is over, unless something of ours is open, such as the settings on another screen; see `look_around`.
-            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip if self.game && self.shown.panel.is_none() => self.put_off.push(t),
+            Tick::Weather | Tick::Calendars | Tick::Github | Tick::Agents | Tick::DragStrip | Tick::Clean if self.game && self.shown.panel.is_none() => self.put_off.push(t),
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1458,9 +1458,12 @@ impl App {
             }
             Msg::OtherWallpaper => self.wallpaper(),
             Msg::Renewed(done) => {
-                (st.desk_busy, st.desk_old) = (false, !done);
+                (st.desk_busy, st.desk_old) = (false, !done && crate::renew::old());
                 self.dirty |= topic::VIEW;
-                if !done {
+                if done {
+                    self.after(Tick::Clean, 5000);
+                }
+                if self.st.desk_old {
                     self.say(tr("The desktop is busy"), tr("Finish copying and close its windows, then try again."));
                 }
             }
@@ -1518,7 +1521,7 @@ impl App {
         }
         if t.is_some() {
             self.heard.quiet = None;
-        } else if self.st.track.is_some() && self.panel() == Some(&What::Player) {
+        } else if self.st.track.is_some() && (self.panel() == Some(&What::Player) || self.st.cfg.bar.has(Island::Music)) {
             // Between two songs, or on the way to another player, there is none for a moment.
             let since = *self.heard.quiet.get_or_insert(now);
             if now.duration_since(since) < Duration::from_millis(1500) {
@@ -2890,7 +2893,7 @@ struct Heard {
     windows: HashMap<String, isize>,
     /// The hidden one another was already looked for.
     passed: String,
-    /// Since when there is none, while its panel is open.
+    /// Since when there is none, while its panel is open or it has a place on the bar.
     quiet: Option<Instant>,
 }
 /// Whether a player stays in sight. Closing the window of a film ends it; music that goes on without a window

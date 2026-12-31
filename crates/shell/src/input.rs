@@ -756,7 +756,13 @@ impl App {
         let there: [Vec<Option<(f32, f32)>>; 3] = self.st.cfg.bar.blocks().map(|v| v.iter().filter(|o| **o != i).map(|o| s.island(*o).map(|r| (r.x, r.w))).collect());
         let (block, _) = smooth_core::layout::drop_place(&there, s.ctx.w, x - grip);
         // By the pointer: the middle of a wide one held at its end never gets past a narrow one at the edge.
-        let at = there[block].iter().rposition(|o| o.is_some_and(|(l, w)| l + w / 2.0 < x)).map_or(0, |k| k + 1);
+        let mut at = there[block].iter().rposition(|o| o.is_some_and(|(l, w)| l + w / 2.0 < x)).map_or(0, |k| k + 1);
+        // One that is not to be seen now, such as the music, stays on its side.
+        if let Some((b, was)) = self.st.cfg.bar.place(i) {
+            while b == block && at < was && there[block].get(at).is_some_and(Option::is_none) {
+                at += 1;
+            }
+        }
         if self.st.cfg.bar.place(i) != Some((block, at)) {
             self.set(|c| c.bar.put(i, block, at));
         }
@@ -791,7 +797,7 @@ impl App {
             }
             return;
         }
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status | Island::Music)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;
