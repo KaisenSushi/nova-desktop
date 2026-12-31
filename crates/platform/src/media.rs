@@ -191,7 +191,25 @@ fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     rd.LoadAsync(n as u32).ok()?.join().ok()?;
     let mut b = vec![0u8; n as usize];
     rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    image::decode(&b, 400).ok().map(squared)
+}
+
+/// A square cover that was put into a wide picture, with one colour at both sides, as itself again.
+fn squared(p: Pixels) -> Pixels {
+    let (w, h) = (p.w as usize, p.h as usize);
+    if w < h + 8 || h < 16 {
+        return p;
+    }
+    let bar = (w - h) / 2;
+    let at = |x: usize, y: usize| &p.bgra[(y * w + x) * 4..][..3];
+    let ground = at(1, h / 2);
+    // Right at the cover the two run into each other.
+    let plain = |x: usize| (0..h).all(|y| at(x, y).iter().zip(ground).all(|(a, b)| a.abs_diff(*b) <= 14));
+    if !(0..bar.saturating_sub(3)).all(|x| plain(x) && plain(w - 1 - x)) {
+        return p;
+    }
+    let bgra = (0..h).flat_map(|y| p.bgra[(y * w + bar) * 4..][..h * 4].iter().copied()).collect();
+    Pixels { w: p.h, h: p.h, bgra }
 }
 
 struct Watch {
@@ -384,4 +402,28 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cover_loses_the_bars_at_its_sides() {
+        let wide = |side: [u8; 4], odd: Option<usize>| {
+            let mut v = vec![];
+            for y in 0..90usize {
+                for x in 0..160usize {
+                    let cover = (35..125).contains(&x);
+                    v.extend(if cover { [(x * 2) as u8, (y * 2) as u8, 90, 255] } else if odd == Some(x) { [255; 4] } else { side });
+                }
+            }
+            Pixels { w: 160, h: 90, bgra: v }
+        };
+        let p = squared(wide([20, 24, 90, 255], None));
+        assert_eq!((p.w, p.h, p.bgra.len()), (90, 90, 90 * 90 * 4));
+        assert_eq!(&p.bgra[..4], [70, 0, 90, 255]);
+        assert_eq!(squared(wide([20, 24, 90, 255], Some(150))).w, 160, "a picture of its own at the side");
+        assert_eq!(squared(Pixels { w: 90, h: 90, bgra: vec![0; 90 * 90 * 4] }).w, 90);
+    }
 }
