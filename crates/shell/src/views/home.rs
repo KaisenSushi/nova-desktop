@@ -49,27 +49,39 @@ fn shows_timer(st: &State) -> bool {
 pub fn greets_with(st: &State, what: Shows) -> bool {
     st.cfg.bar.has(Island::Pill) && (st.cfg.bar.shows == what || st.cfg.bar.shows == Shows::Everything)
 }
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
+/// With the greeting on the bar there are two ways here, and each has its own part: the clock the calendar, the greeting all else.
+pub fn split(st: &State) -> bool {
+    st.cfg.home.calendar && st.cfg.bar.has(Island::Pill) && st.pill() != Pill::Nothing
+}
+/// Is there anything but the calendar?
+pub fn bare(st: &State) -> bool {
+    !shows_media(st) && !shows_timer(st) && tab(st).is_none()
+}
+/// What the panel shows: all else, and the calendar.
+fn parts(st: &State, day: bool) -> (bool, bool) {
+    (!day, day || st.cfg.home.calendar && !split(st))
+}
+pub fn size(st: &State, ctx: Ctx, day: bool) -> (f32, f32) {
+    let (rest, calendar) = parts(st, day);
     let mut y = PAD + 50.0 + 12.0;
-    if shows_media(st) {
+    if rest && shows_media(st) {
         y += 116.0 + 10.0;
     }
-    if shows_timer(st) {
+    if rest && shows_timer(st) {
         y += timer_height(st) + 10.0;
     }
-    if tab(st).is_some() {
+    if rest && tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
-    if h.calendar {
+    if calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
 
-pub fn draw(ui: &mut Ui) {
+pub fn draw(ui: &mut Ui, day: bool) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
+    let (rest, with_calendar) = parts(st, day);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
@@ -82,18 +94,23 @@ pub fn draw(ui: &mut Ui) {
     let w = ui.p.measure(&time, 30.0, 600) + 6.0;
     ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
     head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    let date = capital(&long_date(st.today()));
+    if day {
+        ui.text(&date, head, 17.0, 600, c.text);
+    } else {
+        ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+        ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    }
 
-    if shows_media(st) {
+    if rest && shows_media(st) {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if shows_timer(st) {
+    if rest && shows_timer(st) {
         timer(ui, a.cut_top(timer_height(st)));
         a.cut_top(10.0);
     }
-    if let Some(on) = tab(st) {
+    if let Some(on) = tab(st).filter(|_| rest) {
         let items: Vec<_> = tabs(st)
             .into_iter()
             .map(|t| {
@@ -143,7 +160,7 @@ pub fn draw(ui: &mut Ui) {
             ui.out.body = Some((list, rows as f32 * row_height(on)));
         }
     }
-    if h.calendar {
+    if with_calendar {
         calendar(ui, a);
     }
 }

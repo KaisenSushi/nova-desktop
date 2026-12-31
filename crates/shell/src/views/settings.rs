@@ -253,6 +253,23 @@ impl List<'_, '_, '_> {
     }
 }
 
+/// The blocks of the bar as they are listed, what is used most first.
+const BLOCKS: [Island; 14] = [
+    Island::Apps,
+    Island::Status,
+    Island::Music,
+    Island::Tray,
+    Island::Pill,
+    Island::Memory,
+    Island::Cpu,
+    Island::Gpu,
+    Island::Disk,
+    Island::Network,
+    Island::Github,
+    Island::ScreenTime,
+    Island::Wallpaper,
+    Island::ShowDesktop,
+];
 macro_rules! picks {
     ($cur:expr, $a:ident . $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
         &[$(($label, $cur == $val, Rc::new(|c: &mut Config| c.$a.$b = $val) as Change)),+]
@@ -348,7 +365,7 @@ fn page_rows(l: &mut List, p: Page) {
             }
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
             if cfg.general.alt_tab {
-                l.pick(tr("Alt+Tab shows"), "", picks!(cfg.general.switcher, general.switcher; tr("All in rows") => Switcher::Grid, tr("Cards") => Switcher::Cards));
+                l.pick(tr("Alt+Tab shows"), "", picks!(cfg.general.switcher, general.switcher; tr("Windows") => Switcher::Grid, tr("Cards") => Switcher::Cards, tr("Compact") => Switcher::Compact));
             }
             l.toggle(
                 tr("Clipboard history (Win+V)"),
@@ -486,8 +503,8 @@ fn page_rows(l: &mut List, p: Page) {
             l.section(tr("Blocks"));
             l.note(tr("Drag anything on the bar to where you want it, or choose its block here."));
             let names = [tr("Left"), tr("Middle"), tr("Right")];
-            let off = Island::ALL.iter().copied().filter(|i| !cfg.bar.has(*i));
-            for i in cfg.bar.blocks().into_iter().flatten().copied().chain(off) {
+            // Always in the same order: a row that is changed stays under the pointer.
+            for i in BLOCKS {
                 let place = cfg.bar.place(i);
                 let mut items: Vec<Pick> = names.iter().enumerate().map(|(b, name)| {
                     let on = place.is_some_and(|p| p.0 == b);
@@ -824,4 +841,10 @@ fn materials(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+#[cfg(test)]
+#[test]
+fn every_block_of_the_bar_can_be_placed() {
+    assert!(Island::ALL.iter().all(|i| BLOCKS.contains(i)));
 }

@@ -1,3 +1,12 @@
+## 0.4.3
+
+- A third Alt+Tab: Compact shows only the icons and the name of the chosen window (Settings, General).
+- With the greeting on the bar, the clock opens the calendar and the greeting opens music, timer, to-dos and notifications, instead of both
+  opening the same.
+- An icon that is dragged on the bar stays among the icons, its preview closes, and a block takes its glass along.
+- The blocks of the bar keep their order in the settings, whatever is chosen for them.
+- Title and artist stand in the middle of the bar.
+
 ## 0.4.2
 
 - A quick click on the bar counts even when the mouse flicks away. Icons and blocks move only when they are held for a moment first.

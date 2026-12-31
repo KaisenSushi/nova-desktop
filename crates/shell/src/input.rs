@@ -151,6 +151,10 @@ impl App {
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG && (x - px).abs() >= (y - py).abs() => {
                         let place = *place;
                         self.hide_tip();
+                        if self.soft {
+                            // The preview of it would stay behind.
+                            self.close(false);
+                        }
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
@@ -511,8 +515,7 @@ impl App {
                     self.act(Act::TimerPick(*by), at);
                     self.after(Tick::Repeat, 400);
                 }
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: if slot == Slot::Bar(Island::Apps) && ((x - r.x).min(r.right() - x) <= 6.0
-                    || (y - r.y).min(r.bottom() - y) <= 7.0 || win::held(VK_SHIFT)) {
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: if slot == Slot::Bar(Island::Apps) && win::held(VK_SHIFT) {
                     None
                 } else { spot.drag.clone() }, take: spot.take, since: Instant::now() }
             }
@@ -719,12 +722,14 @@ impl App {
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
-        let scale = self.screens[n].scale;
-        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
-            s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
-        });
         let centres: Vec<(String, f32)> = self.screens[n].surface(Slot::Bar(Island::Apps)).map(|s| s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect()).unwrap_or_default();
+        // Among the apps, and not over what is beside them.
+        let (Some(first), Some(last)) = (centres.first().map(|c| c.1), centres.last().map(|c| c.1)) else { return };
+        let x = x.clamp(first - 8.0, last + 8.0);
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+            s.page.held = Some(id.clone());
+            s.page.carry(cx, &id, x - s.rect.x)
+        });
         // Held on another one for a moment, the two become a group. Until then, and beside it, they change places.
         let near = |part: f32, c: &(String, f32)| c.0 != id && (c.1 - x).abs() < crate::views::bar::SLOT * part;
         if let Some(t) = &self.st.merging {

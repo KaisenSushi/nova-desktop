@@ -490,7 +490,9 @@ impl Page {
                     if live.sprite.draw != s.draw {
                         d.color(cx.gfx, *col)?;
                     }
-                    d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    if self.held.is_none() || s.key.strip_prefix("dot:") != self.held.as_deref() {
+                        d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    }
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
@@ -552,9 +554,15 @@ impl Page {
         Ok(())
     }
     /// Put a held sprite under the pointer.
-    pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
+    pub fn carry(&self, cx: &Cx, key: &str, x: f32) -> Result<()> {
+        let k = cx.scale;
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
             glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+        }
+        // With the mark under it.
+        if let Some((d, s)) = self.sprites.get(&format!("dot:{key}")).and_then(|l| Some((l.dot.as_ref()?, &l.sprite))) {
+            let r = px(Rect { x: x - s.r.w / 2.0, ..s.r }, k);
+            d.go(r, r.h / 2.0, None, Duration::ZERO)?;
         }
         Ok(())
     }

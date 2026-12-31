@@ -843,7 +843,7 @@ impl App {
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Its menu or window gets the keyboard now, and these would stay open behind it.
-        if matches!(self.panel(), Some(What::Start | What::Home | What::Player | What::Clips)) {
+        if matches!(self.panel(), Some(What::Start | What::Home | What::Day | What::Player | What::Clips)) {
             self.close(false);
         }
         // Keyboard users can have their pointer on an entirely different monitor.

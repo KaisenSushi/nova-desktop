@@ -264,6 +264,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.general.switcher = smooth_core::config::Switcher::Cards;
             What::Switcher
         }
+        "switcher-compact" => {
+            st.cfg.general.switcher = smooth_core::config::Switcher::Compact;
+            What::Switcher
+        }
         "power-screen" => What::Power,
         "windows" => What::Windows("Notes".into()),
         "group" => What::Group("group:1".into()),
@@ -322,6 +326,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Island(Island::Status)
         }
         "bar-clock" => What::Island(Island::Status),
+        "day" => What::Day,
+        "home-split" => {
+            st.cfg.bar.shows = smooth_core::config::Shows::Greeting;
+            What::Home
+        }
         "bar-music" => What::Island(Island::Music),
         "settings-find" | "settings-found" => {
             let mut all = vec![];
@@ -657,7 +666,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, joined: bool) -> 
             None => {
                 let all = layout::islands(st, sh, &mut ctx, joined);
                 let down = |r: Rect| r.offset(0.0, h - ctx.h);
-                for (_, r) in layout::plates(st, &all) {
+                for (_, r) in layout::plates(st, &all, None) {
                     if joined {
                         p.fill(down(layout::strip(st, ctx)), 0.0, st.pal.solid);
                     } else {
@@ -888,7 +897,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let sh = &gfx.shared;
-        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player bar-music settings-renew settings-find settings-found pill-renew player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
+        let mut names: Vec<String> = "settings-workspaces pill-reopen start-all search-sum switcher-cards switcher-compact group menu-group home home-exact month notes start search search:file code clips clips-pictures clips-search shot switcher windows media-preview quick tray-quick tray-pins wifi bluetooth mixer sound power player bar-music day home-split settings-renew settings-find settings-found pill-renew player-small player-video player-bare weather menu menu-language menu-start menu-uninstall pill-toast pill-agent pill-shot pill-code pill-timer pill-music"
             .split(' ')
             .map(String::from)
             .collect();

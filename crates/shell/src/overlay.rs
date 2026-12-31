@@ -58,7 +58,7 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Player | What::Code | What::Shot => Some(Island::Pill),
         What::Start | What::Clips | What::Group(_) => Some(Island::Apps),
-        What::Quick(_) => Some(Island::Status),
+        What::Quick(_) | What::Day => Some(Island::Status),
         _ => None,
     }
 }
@@ -384,7 +384,7 @@ impl Overlay {
         }
     }
     /// Bring the glass of the blocks to `want`, or all of it to one strip.
-    fn lay(&mut self, st: &State, motion: Motion, want: Vec<((usize, usize), Rect)>, clear: bool, first: bool) -> Result<()> {
+    fn lay(&mut self, st: &State, motion: Motion, want: Vec<((usize, usize), Rect)>, clear: bool, first: bool, carried: Option<Rect>) -> Result<()> {
         let k = self.scale;
         let here = self.side == Side::Here;
         // Coming back into sight it is already what it should be.
@@ -411,7 +411,7 @@ impl Overlay {
                     let mut p = old.remove(at);
                     // Closing the gaps it must not swing back: the wallpaper would flash up between the pieces.
                     // Neither does it when it gets narrower, and it moves as what lies on it does.
-                    let spring = if p.joined && !joined { motion.panel() } else { motion.retreat() }.filter(|_| !at_once);
+                    let spring = if p.joined && !joined { motion.panel() } else { motion.retreat() }.filter(|_| !at_once && carried != Some(r));
                     p.glass.move_to(shape, spring)?;
                     p.glass.veil(veiled, if at_once { Duration::ZERO } else if veiled { motion.content_in() * 2 } else { motion.content_in() })?;
                     p.glass.retint(&pal, motion.content_in())?;
@@ -539,7 +539,6 @@ impl Overlay {
             self.refit();
         }
         let mut places = layout::islands(st, &sh, &mut self.ctx, self.joined);
-        let plates = layout::plates(st, &places);
         self.greets = places.iter().any(|p| p.0 == Island::Pill);
         let greets = self.greets;
         // These have the volume in them already.
@@ -561,6 +560,10 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
+        let held = shown.held.map(|h| h.0);
+        let plates = layout::plates(st, &places, held);
+        // The glass goes with the pointer as exactly as what is on it.
+        let carried = held.and_then(|h| places.iter().find(|p| p.0 == h)).map(|p| p.1);
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let size = (self.m.w as f32, self.m.h as f32);
@@ -569,7 +572,7 @@ impl Overlay {
         let clear = !self.under && st.cfg.bar.hide == Hide::Never && self.side == Side::Here && !self.alone;
         let unseen = std::mem::take(&mut self.unseen);
         let at_once = self.side == Side::Here && !self.was_here;
-        self.lay(st, motion, plates, clear, first)?;
+        self.lay(st, motion, plates, clear, first, carried)?;
         let joined = self.joined;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         // Only the greeting has glass of its own, as long as it is not part of the strip. One with a message is higher.

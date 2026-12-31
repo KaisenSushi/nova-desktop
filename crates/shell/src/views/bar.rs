@@ -143,7 +143,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player)),
             // The volume only covers the music for a moment.
             Pill::Volume if st.greeting() == Pill::Media => (tr("Music").into(), Act::Toggle(What::Player)),
-            Pill::Idle => (words(st), Act::Toggle(What::Home)),
+            // The calendar is what the clock opens, and then there is nothing left to open here.
+            Pill::Idle => (words(st), if super::home::split(st) && super::home::bare(st) { Act::None } else { Act::Toggle(What::Home) }),
+            Pill::Next(..) if super::home::split(st) => (tr("Calendar").to_string(), Act::Toggle(What::Day)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player))),
@@ -346,7 +348,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let widest = st.clock(20 * 60);
             let date = format!("{} {}", weekday_short(day.weekday()), day.d);
             let now = smooth_core::i18n::long_date(day) + ", " + &time;
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+            let (name, opens) = if super::home::split(st) { (tr("Calendar"), What::Day) } else { (tr("Home"), What::Home) };
+            chunk(f, name, now, Act::Toggle(opens), &mut |f| {
                 use smooth_core::config::ClockLook;
                 match st.cfg.bar.clock_look {
                     ClockLook::Line => {
@@ -611,6 +614,13 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// Where two lines go that stand in the middle of the bar together.
+fn upper(r: Rect) -> Rect {
+    rect(r.x, r.cy() - 17.0, r.w, 18.0)
+}
+fn lower(r: Rect) -> Rect {
+    rect(r.x, r.cy(), r.w, 16.0)
+}
 /// What is playing, with its buttons.
 fn media(f: &mut Flow, st: &State) {
     let c = f.c;
@@ -628,7 +638,7 @@ fn media(f: &mut Flow, st: &State) {
     let shown = w.clamp(60.0, 210.0);
     f.add(shown, |ui, r| {
         let full = ui.p.measure(&t.title, 13.0, 600);
-        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
+        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (upper(r), Some(lower(r))) };
         let style = Ui::style(13.0, 600, c.text, Align::Left);
         if full > r.w && st.cfg.look.marquee && st.look.animations {
             ui.out.marquee = Some((title, t.title.clone(), style));
@@ -689,8 +699,8 @@ fn pill(f: &mut Flow, st: &State) {
                 if n > 1 {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
-                ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(doing(a.phase), rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
+                ui.text(&title, upper(r), 13.0, 600, c.text);
+                ui.text(doing(a.phase), lower(r), 11.5, 400, if waits { c.warn } else { c.dim });
             });
             f.gap(18.0);
         }
@@ -781,8 +791,8 @@ fn pill(f: &mut Flow, st: &State) {
             let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(title, upper(r), 13.0, 600, c.text);
+                ui.text(sub, lower(r), 11.5, 400, c.dim);
             });
             f.gap(20.0);
         }

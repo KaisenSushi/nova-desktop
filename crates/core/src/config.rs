@@ -60,7 +60,7 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(
     /// How Alt+Tab shows the windows: all of them in rows, or the chosen one large between its neighbours.
-    Switcher { Grid, Cards }
+    Switcher { Grid, Cards, Compact }
 );
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });

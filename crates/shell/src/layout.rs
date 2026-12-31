@@ -71,7 +71,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, joined: bool) -> Vec<(Isl
 }
 
 /// The glass under what is in the blocks: one piece for everything that touches. Named by the block and the piece in it.
-pub fn plates(st: &State, places: &[(Island, Rect)]) -> Vec<((usize, usize), Rect)> {
+/// `held` is on its way with the pointer and has a piece of its own.
+pub fn plates(st: &State, places: &[(Island, Rect)], held: Option<Island>) -> Vec<((usize, usize), Rect)> {
     let mut out: Vec<((usize, usize), Rect)> = vec![];
     for (b, block) in st.cfg.bar.blocks().into_iter().enumerate() {
         let mut piece = 0;
@@ -81,9 +82,15 @@ pub fn plates(st: &State, places: &[(Island, Rect)]) -> Vec<((usize, usize), Rec
                 piece += 1;
                 continue;
             }
+            if held == Some(*i) && out.iter().any(|p| p.0 == (b, piece)) {
+                piece += 1;
+            }
             match out.iter_mut().find(|p| p.0 == (b, piece)) {
                 Some((_, whole)) => whole.w = r.right() - whole.x,
                 None => out.push(((b, piece), *r)),
+            }
+            if held == Some(*i) {
+                piece += 1;
             }
         }
     }
@@ -184,7 +191,7 @@ mod tests {
         pin(&mut st, "app:chat:1");
         let shown = islands(&st, &sh, &mut ctx, false);
         assert_eq!((of(&shown, Island::Tray).x, of(&shown, Island::Apps)), (MARGIN, of(&original, Island::Apps)), "nobody has to move for it");
-        assert_eq!(plates(&st, &shown).iter().map(|p| p.0).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 0)]);
+        assert_eq!(plates(&st, &shown, None).iter().map(|p| p.0).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 0)]);
         st.tray[0].hidden = true;
         assert_eq!(islands(&st, &sh, &mut ctx, false), original);
         st.tray[0].hidden = false;
@@ -229,7 +236,7 @@ mod tests {
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.right = vec![Island::Cpu, Island::Pill, Island::Memory, Island::Status];
         let v = islands(&st, &sh, &mut ctx, false);
-        let p = plates(&st, &v);
+        let p = plates(&st, &v, None);
         assert_eq!(p.iter().map(|p| p.0).collect::<Vec<_>>(), [(1, 0), (2, 0), (2, 1)]);
         assert_eq!(p[2].1, rect(of(&v, Island::Memory).x, of(&v, Island::Memory).y, w_of(&v, Island::Memory) + w_of(&v, Island::Status), 40.0));
         assert!(of(&v, Island::Pill).x - p[1].1.right() == GAP && p[2].1.x - of(&v, Island::Pill).right() == GAP);

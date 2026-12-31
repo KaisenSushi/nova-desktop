@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// The time and the calendar, when the greeting on the bar opens the rest of Home.
+    Day,
     /// What is playing, large.
     Player,
     Start,

@@ -34,6 +34,16 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
 pub fn cards(st: &State) -> bool {
     st.cfg.general.switcher == Switcher::Cards
 }
+/// Only the icons, as small as it gets, and the name of the chosen one below.
+const ICON: f32 = 76.0;
+fn compact(st: &State) -> bool {
+    st.cfg.general.switcher == Switcher::Compact
+}
+/// Columns and rows of `n` icons on this screen.
+fn icons(n: usize, ctx: Ctx) -> (usize, usize) {
+    let cols = (((ctx.w * 0.8 - 2.0 * PAD) / ICON) as usize).clamp(1, n.max(1));
+    (cols, n.div_ceil(cols))
+}
 /// How large the chosen window and those behind it are, and how far their middles are from its own, as parts of its width.
 const DEPTH: [(f32, f32); 3] = [(1.0, 0.0), (0.78, 0.52), (0.6, 0.92)];
 const NAME: f32 = 36.0;
@@ -70,6 +80,10 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let (w, reach) = front(n, ctx);
         return ((2.0 * (reach + PAD)).max(300.0), w / 1.6 + 14.0 + NAME + 2.0 * PAD + filter);
     }
+    if compact(st) {
+        let (cols, rows) = icons(n, ctx);
+        return ((cols as f32 * ICON + 2.0 * PAD).max(260.0), rows as f32 * ICON + 30.0 + 2.0 * PAD + filter);
+    }
     let (cols, w, h) = grid(n, ctx);
     ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
 }
@@ -97,6 +111,9 @@ pub fn draw(ui: &mut Ui) {
     }
     if floats {
         return draw_cards(ui, a);
+    }
+    if compact(st) {
+        return draw_icons(ui, a);
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
@@ -134,6 +151,28 @@ pub fn draw(ui: &mut Ui) {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         }
         ui.out.thumbs.push((*hwnd, shot));
+    }
+}
+
+fn draw_icons(ui: &mut Ui, mut a: Rect) {
+    let (st, c, n) = (ui.st, ui.c, ui.st.switch.len());
+    let name = a.cut_bottom(26.0);
+    let (cols, _) = icons(n, ui.ctx);
+    let left = a.cx() - cols as f32 * ICON / 2.0;
+    for (i, hwnd) in st.switch.iter().enumerate() {
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
+        let id = st.owner.get(hwnd).cloned().unwrap_or_default();
+        let (x, y) = cell(i, n, cols);
+        let r = rect(left + x * ICON, a.y + y * ICON, ICON, ICON).inset(3.0, 3.0);
+        let on = i == st.selected;
+        if on {
+            ui.out.ring = Some((r, 16.0));
+            ui.center(&win.title, name, 13.0, 600, c.text);
+        }
+        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        s.role = Role::Radio(on);
+        s.glow = None;
+        ui.picture(&IconRef::App(id), r.center(48.0, 48.0));
     }
 }
 
